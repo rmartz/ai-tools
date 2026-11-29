@@ -85,9 +85,11 @@ stale, then red, then stuck. The first member holds the lead:
 - When that refresh escalates, or a rebasing notice never clears, the lead passes to
   the next member in the same pass, so one stuck PR never holds a whole lane.
 
-Within one run, an escalated head is reported without another `refreshPr`. A head
-whose read or refresh fails in 3 passes in a row goes to `needs-escalation`; a pass
-without a failure resets that count. Both shortcuts are keyed by PR and SHA, so they
+Within one run, an escalated head is reported without another `refreshPr`. After 3
+passes in a row in which a head's read or refresh failed, it goes to
+`needs-escalation` from the next pass on. Any pass without a failure for that head
+resets the count, including a pass where it wasn't attempted (held behind another
+PR's failed read, or waiting in its lane); the loop's timeout bounds that case. Both shortcuts are keyed by PR and SHA, so they
 clear when the head moves.
 
 Statuses (the **active** ones keep the loop running):

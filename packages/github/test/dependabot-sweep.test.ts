@@ -201,6 +201,12 @@ describe('sweepPass: statuses', () => {
     expect(await statusAfter(MAX_FAILURES + 1)).toBe('needs-escalation');
   });
 
+  it('keeps a capped head capped on later passes', async () => {
+    routeRepo([{ pull: makePull(4) }]);
+    failReadsMatching('check-runs');
+    expect(await statusAfter(MAX_FAILURES + 2)).toBe('needs-escalation');
+  });
+
   it('clears the failure count after a clean pass', async () => {
     const memory = newSweepMemory();
     routeRepo([{ pull: makePull(4) }]);
