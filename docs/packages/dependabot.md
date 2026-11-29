@@ -85,9 +85,10 @@ stale, then red, then stuck. The first member holds the lead:
 - When that refresh escalates, or a rebasing notice never clears, the lead passes to
   the next member in the same pass, so one stuck PR never holds a whole lane.
 
-Within one run, an escalated head is reported without another `refreshPr`, and a
-head that fails to read or refresh 3 times goes to `needs-escalation`. Both
-shortcuts are keyed by PR and SHA, so they clear when the head moves.
+Within one run, an escalated head is reported without another `refreshPr`. A head
+whose read or refresh fails in 3 passes in a row goes to `needs-escalation`; a pass
+without a failure resets that count. Both shortcuts are keyed by PR and SHA, so they
+clear when the head moves.
 
 Statuses (the **active** ones keep the loop running):
 
@@ -156,7 +157,9 @@ long-running loop. It only repeats the refresh calls the in-run shortcuts above 
     no started run, the timer starts at the head commit, which covers a run that
     never started.
   - A rebasing notice that hasn't cleared this long after the PR's last update is
-    stuck too, because Dependabot edits the body when the rebase starts.
+    stuck too, because Dependabot edits the body when the rebase starts. Any other
+    activity (a comment, a label) also bumps `updated_at`, so on a busy PR this
+    timer restarts and the loop's timeout is the backstop.
 
 Check-runs are reduced to the newest run of each name first, so a superseded or
 re-run check doesn't read as a failure. Only the first 100 check-runs on a head are

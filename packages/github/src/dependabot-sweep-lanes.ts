@@ -67,7 +67,7 @@ function currentReport({ pr, stuck }: ArmedPr): SweepPrReport {
   const reason =
     status === 'not-merging'
       ? `current but not merging (CI ${pr.ci}); something else holds it`
-      : `current; CI ${pr.ci}${pr.rebasing ? '; Dependabot rebasing' : ''}`;
+      : `current; CI ${pr.ci}`;
   return report(pr, status, reason);
 }
 

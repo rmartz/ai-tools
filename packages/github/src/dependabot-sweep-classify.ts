@@ -148,9 +148,8 @@ export function classifyUnarmed(
     : 'needs-review';
 }
 
-/** An armed PR that is current: its CI and the stuck timer decide. */
+/** An armed, current PR that isn't rebasing: its CI and the stuck timer decide. */
 export function classifyCurrent(pr: SweepPr, stuck: boolean): SweepStatus {
-  if (pr.rebasing) return stuck ? 'needs-escalation' : 'refreshing';
   if (pr.ci === 'failing') return 'needs-fix';
   if (stuck) return 'not-merging';
   return pr.ci === 'pending' ? 'waiting-ci' : 'awaiting-merge';

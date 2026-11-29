@@ -182,7 +182,7 @@ describe('leaderRank', () => {
 
   it('ranks a stuck rebase last', () => {
     const stuckRebase = leaderRank(makeSweepPr({ rebasing: true }), 'behind', true);
-    expect(stuckRebase).toBeGreaterThan(leaderRank(makeSweepPr(), 'behind', false));
+    expect(stuckRebase).toBeGreaterThan(leaderRank(makeSweepPr({ ci: 'failing' }), null, false));
   });
 });
 

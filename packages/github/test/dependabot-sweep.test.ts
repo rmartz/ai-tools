@@ -5,7 +5,7 @@ import type { CheckRun } from '../src/dependabot-sweep-reads.js';
 const boundedRun = vi.fn();
 vi.mock('@rmartz/agent-runtime', () => ({ boundedRun }));
 
-const { sweepPass, newSweepMemory } = await import('../src/dependabot-sweep-pass.js');
+const { sweepPass, newSweepMemory, MAX_FAILURES } = await import('../src/dependabot-sweep-pass.js');
 const { sweepDependabot } = await import('../src/dependabot-sweep.js');
 
 const NOW = new Date('2026-11-29T12:00:00Z');
@@ -180,13 +180,56 @@ describe('sweepPass: statuses', () => {
     expect(result?.prs[0]?.status).toBe('retrying');
   });
 
-  it('hands a PR to the agent after repeated failed reads on one head', async () => {
+  /** Run `passes` sweep passes on one memory; return the last pass's first PR status. */
+  async function statusAfter(passes: number, memory = newSweepMemory()) {
+    let status: string | undefined;
+    for (let i = 0; i < passes; i++) {
+      status = (await sweepPass('o/r', passOpts, memory))?.prs[0]?.status;
+    }
+    return status;
+  }
+
+  it('keeps retrying a failing head up to the failure cap', async () => {
     routeRepo([{ pull: makePull(4) }]);
     failReadsMatching('check-runs');
+    expect(await statusAfter(MAX_FAILURES)).toBe('retrying');
+  });
+
+  it('hands a head to the agent once it passes the failure cap', async () => {
+    routeRepo([{ pull: makePull(4) }]);
+    failReadsMatching('check-runs');
+    expect(await statusAfter(MAX_FAILURES + 1)).toBe('needs-escalation');
+  });
+
+  it('clears the failure count after a clean pass', async () => {
     const memory = newSweepMemory();
-    for (let i = 0; i < 3; i++) await sweepPass('o/r', passOpts, memory);
-    const result = await sweepPass('o/r', passOpts, memory);
-    expect(result?.prs[0]?.status).toBe('needs-escalation');
+    routeRepo([{ pull: makePull(4) }]);
+    failReadsMatching('check-runs');
+    await statusAfter(MAX_FAILURES - 1, memory);
+    routeRepo([{ pull: makePull(4) }]);
+    await statusAfter(1, memory);
+    failReadsMatching('check-runs');
+    expect(await statusAfter(MAX_FAILURES - 1, memory)).toBe('retrying');
+  });
+
+  it('times pending CI from the newest running check', async () => {
+    const checkRuns: CheckRun[] = [
+      {
+        id: 1,
+        name: 'old',
+        status: 'in_progress',
+        conclusion: null,
+        started_at: '2026-11-29T09:00:00Z',
+      },
+      {
+        id: 2,
+        name: 'new',
+        status: 'in_progress',
+        conclusion: null,
+        started_at: '2026-11-29T11:58:00Z',
+      },
+    ];
+    expect(await statusOf([{ pull: makePull(4), checkRuns }])).toBe('waiting-ci');
   });
 
   it('reports a failed re-review gate even when the compare read fails', async () => {

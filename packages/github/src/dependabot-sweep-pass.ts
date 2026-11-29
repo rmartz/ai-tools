@@ -41,11 +41,11 @@ export interface SweepMemory {
   cache: ShaCache;
   /** Heads whose refresh escalated: reported without another `refreshPr`. */
   escalated: Set<string>;
-  /** Failed reads or refresh calls per head, capped at {@link MAX_FAILURES}. */
+  /** Consecutive passes in which a head's read or refresh failed; cleared by a clean pass. */
   failures: Map<string, number>;
 }
 
-/** Consecutive failures on one head before it goes to the agent instead of retrying. */
+/** Consecutive failing passes on one head before it goes to the agent instead of retrying. */
 export const MAX_FAILURES = 3;
 
 export function newSweepMemory(): SweepMemory {
@@ -72,9 +72,27 @@ const listedReport = (pr: ListedPr, status: SweepStatus, reason: string): SweepP
   reason,
 });
 
-function countFailure(memory: SweepMemory, pr: Pick<SweepPr, 'number' | 'headSha'>): void {
-  const key = headKey(pr);
-  memory.failures.set(key, (memory.failures.get(key) ?? 0) + 1);
+/** Failure bookkeeping for one pass: counts carry over, but only for heads that failed again. */
+class FailureTally {
+  private readonly failed = new Set<string>();
+
+  constructor(private readonly memory: SweepMemory) {}
+
+  count(pr: Pick<SweepPr, 'number' | 'headSha'>): void {
+    const key = headKey(pr);
+    if (this.failed.has(key)) return;
+    this.failed.add(key);
+    this.memory.failures.set(key, (this.memory.failures.get(key) ?? 0) + 1);
+  }
+
+  /** Clear the count of every listed head that got through this pass without failing. */
+  settle(listed: readonly ListedPr[]): void {
+    for (const pr of listed) {
+      const key = headKey(pr);
+      const n = this.memory.failures.get(key) ?? 0;
+      if (!this.failed.has(key) && n < MAX_FAILURES) this.memory.failures.delete(key);
+    }
+  }
 }
 
 async function unarmedReport(
@@ -82,18 +100,19 @@ async function unarmedReport(
   pr: ListedPr,
   opts: SweepPassOptions,
   memory: SweepMemory,
+  tally: FailureTally,
   now: Date,
 ): Promise<SweepPrReport> {
   const committedAt = await readCommittedAt(repo, pr.headSha, memory.cache, opts);
   if (committedAt === null) {
-    countFailure(memory, pr);
+    tally.count(pr);
     return listedReport(pr, 'retrying', 'could not read the head commit');
   }
   const status = classifyUnarmed(committedAt, opts.policy, now);
   const reason =
     status === 'automation-pending'
       ? 'not armed yet; automation may still arm it'
-      : 'not armed: automation declined it (a major, red CI or a conflict); the agent decides';
+      : 'not armed after the grace window; the agent decides';
   return listedReport(pr, status, reason);
 }
 
@@ -124,6 +143,7 @@ export async function sweepPass(
   const now = (opts.now ?? (() => new Date()))();
   const reports = new Map<number, SweepPrReport>();
   const armed: ArmedPr[] = [];
+  const tally = new FailureTally(memory);
   let holdRefreshes = false;
 
   for (const pr of listed) {
@@ -133,7 +153,7 @@ export async function sweepPass(
     } else if (failures >= MAX_FAILURES) {
       reports.set(pr.number, listedReport(pr, 'needs-escalation', `${failures} failed attempts`));
     } else if (!pr.armed) {
-      reports.set(pr.number, await unarmedReport(repo, pr, opts, memory, now));
+      reports.set(pr.number, await unarmedReport(repo, pr, opts, memory, tally, now));
     } else if (memory.escalated.has(headKey(pr))) {
       reports.set(
         pr.number,
@@ -149,7 +169,7 @@ export async function sweepPass(
       }
       const read = full === null ? null : await readArmed(repo, full, opts, now);
       if (read === null) {
-        countFailure(memory, pr);
+        tally.count(pr);
         holdRefreshes = true;
         reports.set(pr.number, listedReport(pr, 'retrying', 'could not read the PR'));
       } else armed.push(read);
@@ -164,11 +184,12 @@ export async function sweepPass(
     now: opts.now,
     holdRefreshes,
     onEscalated: (pr: SweepPr) => memory.escalated.add(headKey(pr)),
-    onFailed: (pr: SweepPr) => countFailure(memory, pr),
+    onFailed: (pr: SweepPr) => tally.count(pr),
   };
   for (const lane of lanes) {
     for (const r of await actOnLane(lane, byNumber, repo, ctx)) reports.set(r.number, r);
   }
+  tally.settle(listed);
 
   const prs = listed.flatMap((pr) => reports.get(pr.number) ?? []);
   return { prs, active: prs.some((p) => ACTIVE_STATUSES.has(p.status)) };
