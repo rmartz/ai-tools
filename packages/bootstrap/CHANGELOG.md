@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.25.0](https://github.com/rmartz/ai-tools/compare/bootstrap-v0.24.0...bootstrap-v0.25.0) (2026-11-29)
+
+
+### Features
+
+* **bootstrap:** fire the golden pr-policy caller on auto-merge arm/disarm ([#452](https://github.com/rmartz/ai-tools/issues/452)) ([ed1cede](https://github.com/rmartz/ai-tools/commit/ed1cedec5eab454a8d4d4574880850d803306fcf))
+
 ## [0.24.0](https://github.com/rmartz/ai-tools/compare/bootstrap-v0.23.0...bootstrap-v0.24.0) (2026-11-28)
 
 
