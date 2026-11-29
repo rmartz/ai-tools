@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { buildConflictLanes, pickLeader } from '../src/conflict-lanes.js';
+import { buildConflictLanes } from '../src/conflict-lanes.js';
 
 const makeMember = (number: number, ...paths: string[]) => ({ number, paths });
 
@@ -37,16 +37,5 @@ describe('buildConflictLanes', () => {
   it('does not join a PR to itself through a duplicated path', () => {
     const lanes = buildConflictLanes([makeMember(6, 'a', 'a')]);
     expect(lanes).toEqual([{ members: [6], sharedPaths: [] }]);
-  });
-});
-
-describe('pickLeader', () => {
-  it('picks the lowest-ranked member', () => {
-    const rank = (n: number) => (n === 9 ? 0 : 1);
-    expect(pickLeader({ members: [4, 9], sharedPaths: [] }, rank)).toBe(9);
-  });
-
-  it('breaks rank ties by the lowest PR number', () => {
-    expect(pickLeader({ members: [9, 4], sharedPaths: [] }, () => 1)).toBe(4);
   });
 });

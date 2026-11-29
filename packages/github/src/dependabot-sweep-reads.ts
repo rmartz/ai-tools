@@ -1,6 +1,5 @@
 import { ghCall, type GhCallOptions } from './gh-call.js';
 import { DEPENDABOT_LOGIN, readJson } from './dependabot-state.js';
-import { readBehindBy } from './pr-refresh-reads.js';
 
 /**
  * The GitHub reads behind the Dependabot sweep: one snapshot per open
@@ -10,6 +9,11 @@ import { readBehindBy } from './pr-refresh-reads.js';
 
 /** Aggregate CI state of a head commit. `none` means no check or status reported. */
 export type CiState = 'passing' | 'pending' | 'failing' | 'none';
+
+export interface FailedCheck {
+  name: string;
+  summary: string;
+}
 
 export interface SweepPr {
   number: number;
@@ -26,44 +30,42 @@ export interface SweepPr {
   /** Files the PR changes. */
   paths: string[];
   ci: CiState;
-  /** Names of every check-run on the head commit. */
+  /** Names of the check-runs on the head commit. */
   checkNames: string[];
   /** The failed check-runs on the head commit, with their output summary. */
   failedChecks: FailedCheck[];
+  /** When the last check-run on the head finished (ISO), or `''` when none has. */
+  ciSettledAt: string;
   /** When the head commit was committed (ISO), or `''` when unknown. */
   headCommittedAt: string;
 }
 
-export interface FailedCheck {
+/** The check-run fields the sweep reads. */
+export interface CheckRun {
+  id: number;
   name: string;
-  summary: string;
+  status: string;
+  conclusion: string | null;
+  completed_at?: string | null;
+  output?: { summary: string | null } | null;
 }
 
-interface RawListPull {
-  number: number;
-  user: { login: string } | null;
-}
+/** What the open-PR list alone says about a PR: enough to park or skip it. */
+export type ListedPr = Pick<
+  SweepPr,
+  'number' | 'title' | 'headSha' | 'baseRef' | 'labels' | 'armed' | 'rebasing'
+>;
 
-interface RawSweepPull {
+interface RawPull {
   number: number;
   title: string;
   body: string | null;
+  user: { login: string } | null;
   head: { sha: string };
   base: { ref: string };
   labels: { name: string }[];
   auto_merge: unknown;
-  mergeable: boolean | null;
 }
-
-interface RawCheckRun {
-  name: string;
-  status: string;
-  conclusion: string | null;
-  output?: { summary: string | null } | null;
-}
-
-const isFailedRun = (r: RawCheckRun) =>
-  r.status === 'completed' && FAILING_CONCLUSIONS.has(r.conclusion ?? '');
 
 const FAILING_CONCLUSIONS = new Set([
   'failure',
@@ -73,43 +75,73 @@ const FAILING_CONCLUSIONS = new Set([
   'startup_failure',
 ]);
 
-/** Numbers of the repo's open PRs authored by Dependabot, ascending. */
-export async function listOpenDependabotPrs(
-  repo: string,
-  call: GhCallOptions = {},
-): Promise<number[] | null> {
-  const pulls = await readJson<RawListPull[]>(
-    `repos/${repo}/pulls?state=open&per_page=100`,
-    true,
-    call,
-  );
-  if (pulls === null) return null;
-  return pulls
-    .filter((p) => p.user?.login === DEPENDABOT_LOGIN)
-    .map((p) => p.number)
-    .sort((a, b) => a - b);
+const REBASING_NOTICE = /Dependabot is (?:rebasing|recreating) this PR/i;
+
+const isFailedRun = (r: CheckRun) =>
+  r.status === 'completed' && FAILING_CONCLUSIONS.has(r.conclusion ?? '');
+
+/**
+ * Keep only the newest run of each check name. A re-run or a superseded
+ * workflow leaves the older run on the commit (often `cancelled`), and GitHub's
+ * own merge box judges a check by its latest run.
+ */
+export function latestRuns(runs: readonly CheckRun[]): CheckRun[] {
+  const newest = new Map<string, CheckRun>();
+  for (const run of runs) {
+    const seen = newest.get(run.name);
+    if (seen === undefined || run.id > seen.id) newest.set(run.name, run);
+  }
+  return [...newest.values()];
 }
 
 /**
- * Fold check-runs and the legacy combined status into one {@link CiState}.
- * `statusState` is `null` when no commit status was ever posted: GitHub reports
- * that case as `pending`, which would otherwise read as CI still running.
+ * Fold the latest check-runs and the legacy combined status into one
+ * {@link CiState}. `statusState` is `null` when no commit status was ever
+ * posted: GitHub reports that case as `pending`, which would otherwise read as
+ * CI still running.
  */
-export function aggregateCi(runs: readonly RawCheckRun[], statusState: string | null): CiState {
+export function aggregateCi(runs: readonly CheckRun[], statusState: string | null): CiState {
   if (runs.some(isFailedRun) || statusState === 'failure' || statusState === 'error')
     return 'failing';
   if (runs.some((r) => r.status !== 'completed') || statusState === 'pending') return 'pending';
   return runs.length === 0 && statusState === null ? 'none' : 'passing';
 }
 
-const REBASING_NOTICE = /Dependabot is (?:rebasing|recreating) this PR/i;
+/**
+ * The repo's open Dependabot PRs, ascending, from the list response alone (one
+ * paginated call). The list carries everything but `mergeable`, so a parked or
+ * unarmed PR needs no per-PR read.
+ */
+export async function listOpenDependabotPrs(
+  repo: string,
+  call: GhCallOptions = {},
+): Promise<ListedPr[] | null> {
+  const pulls = await readJson<RawPull[]>(
+    `repos/${repo}/pulls?state=open&per_page=100`,
+    true,
+    call,
+  );
+  if (pulls === null) return null;
+  return pulls
+    .filter((p) => p.user?.login === DEPENDABOT_LOGIN && p.head?.sha && p.base?.ref)
+    .map((p) => ({
+      number: p.number,
+      title: p.title,
+      headSha: p.head.sha,
+      baseRef: p.base.ref,
+      labels: p.labels.map((l) => l.name),
+      armed: p.auto_merge !== null && p.auto_merge !== undefined,
+      rebasing: REBASING_NOTICE.test(p.body ?? ''),
+    }))
+    .sort((a, b) => a.number - b.number);
+}
 
 async function readCi(
   repo: string,
   sha: string,
   call: GhCallOptions,
-): Promise<Pick<SweepPr, 'ci' | 'checkNames' | 'failedChecks'> | null> {
-  const runs = await readJson<{ check_runs: RawCheckRun[] }>(
+): Promise<Pick<SweepPr, 'ci' | 'checkNames' | 'failedChecks' | 'ciSettledAt'> | null> {
+  const raw = await readJson<{ check_runs: CheckRun[] }>(
     `repos/${repo}/commits/${sha}/check-runs?per_page=100`,
     false,
     call,
@@ -119,14 +151,17 @@ async function readCi(
     false,
     call,
   );
-  if (runs === null || status === null) return null;
+  if (raw === null || status === null) return null;
+  const runs = latestRuns(raw.check_runs);
   const statusState = status.statuses.length > 0 ? status.state : null;
+  const completions = runs.flatMap((r) => (r.completed_at ? [r.completed_at] : [])).sort();
   return {
-    ci: aggregateCi(runs.check_runs, statusState),
-    checkNames: runs.check_runs.map((r) => r.name),
-    failedChecks: runs.check_runs
+    ci: aggregateCi(runs, statusState),
+    checkNames: runs.map((r) => r.name),
+    failedChecks: runs
       .filter(isFailedRun)
       .map((r) => ({ name: r.name, summary: r.output?.summary ?? '' })),
+    ciSettledAt: completions.at(-1) ?? '',
   };
 }
 
@@ -139,53 +174,58 @@ async function readPaths(repo: string, pr: number, call: GhCallOptions): Promise
   return files === null ? null : files.map((f) => f.filename);
 }
 
-async function readCommittedAt(repo: string, sha: string, call: GhCallOptions): Promise<string> {
+/** Per-head reads that never change for a SHA, kept across passes of one run. */
+export interface ShaCache {
+  paths: Map<string, string[]>;
+  committedAt: Map<string, string>;
+}
+
+export function newShaCache(): ShaCache {
+  return { paths: new Map(), committedAt: new Map() };
+}
+
+/** When the head commit was committed (ISO), or `null` on a failed read. */
+export async function readCommittedAt(
+  repo: string,
+  sha: string,
+  cache: ShaCache,
+  call: GhCallOptions = {},
+): Promise<string | null> {
+  const cached = cache.committedAt.get(sha);
+  if (cached !== undefined) return cached;
   const out = await ghCall(
     { argv: ['gh', 'api', `repos/${repo}/commits/${sha}`, '--jq', '.commit.committer.date'] },
     null,
     call,
   );
-  return out?.trim() ?? '';
+  const at = out?.trim();
+  if (!at) return null;
+  cache.committedAt.set(sha, at);
+  return at;
 }
 
 /**
- * Read one PR's sweep snapshot, or `null` when any read fails. `pathCache`
- * keys changed files by head SHA, so a pass re-lists them only after a push.
+ * Complete an armed PR's snapshot (mergeable, changed files, CI, commit time),
+ * or `null` when any read fails. Files and commit time are cached by head SHA.
  */
 export async function readSweepPr(
   repo: string,
-  pr: number,
-  pathCache: Map<string, string[]>,
+  listed: ListedPr,
+  cache: ShaCache,
   call: GhCallOptions = {},
 ): Promise<SweepPr | null> {
-  const raw = await readJson<RawSweepPull>(`repos/${repo}/pulls/${pr}`, false, call);
-  if (!raw?.head?.sha || !raw.base?.ref) return null;
-  const sha = raw.head.sha;
-  const paths = pathCache.get(sha) ?? (await readPaths(repo, pr, call));
+  const sha = listed.headSha;
+  const pull = await readJson<{ mergeable: boolean | null }>(
+    `repos/${repo}/pulls/${listed.number}`,
+    false,
+    call,
+  );
+  if (pull === null) return null;
+  const paths = cache.paths.get(sha) ?? (await readPaths(repo, listed.number, call));
   if (paths === null) return null;
-  pathCache.set(sha, paths);
+  cache.paths.set(sha, paths);
   const ci = await readCi(repo, sha, call);
-  if (ci === null) return null;
-  return {
-    number: raw.number,
-    title: raw.title,
-    headSha: sha,
-    baseRef: raw.base.ref,
-    labels: raw.labels.map((l) => l.name),
-    armed: raw.auto_merge !== null && raw.auto_merge !== undefined,
-    mergeable: raw.mergeable,
-    rebasing: REBASING_NOTICE.test(raw.body ?? ''),
-    paths,
-    ...ci,
-    headCommittedAt: await readCommittedAt(repo, sha, call),
-  };
-}
-
-/** Commits the PR's head is behind its base, or `null` on failure. */
-export function readSweepBehindBy(
-  repo: string,
-  pr: SweepPr,
-  call: GhCallOptions = {},
-): Promise<number | null> {
-  return readBehindBy(repo, pr.baseRef, pr.headSha, call);
+  const headCommittedAt = await readCommittedAt(repo, sha, cache, call);
+  if (ci === null || headCommittedAt === null) return null;
+  return { ...listed, mergeable: pull.mergeable, paths, ...ci, headCommittedAt };
 }

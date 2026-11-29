@@ -66,12 +66,3 @@ export function buildConflictLanes(prs: readonly LaneMember[]): ConflictLane[] {
     })
     .sort((a, b) => (a.members[0] ?? 0) - (b.members[0] ?? 0));
 }
-
-/**
- * Pick a lane's leader: the member with the lowest `rank` (lower is better),
- * ties broken by the lowest PR number so the oldest bump lands first. Returns
- * `undefined` for an empty lane.
- */
-export function pickLeader(lane: ConflictLane, rank: (pr: number) => number): number | undefined {
-  return [...lane.members].sort((a, b) => rank(a) - rank(b) || a - b)[0];
-}

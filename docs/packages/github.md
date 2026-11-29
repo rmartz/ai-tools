@@ -214,33 +214,12 @@ creates (`mcp__github__create_pull_request`, `mcp__github__issue_write`).
   parse → resolve → fetch body → apply → edit. **Soft-fails** to a `skipped`/`error`
   outcome and never throws, so the hook always exits 0 and never blocks creation.
 
-### Dependabot request waiting (`dependabot-state.ts`, `dependabot-response.ts`, `wait-for-dependabot.ts`)
+### Dependabot request waiting and the Dependabot sweep
 
-TS port of dotfiles' `wait-for-dependabot.py` + `lib/dependabot_state.py`, plus
-**missed-request detection**.
-
-- `readDependabotSnapshot(repo, pr)` — one REST read of a PR's Dependabot
-  lifecycle: state (`open`/`closed`/`merged`), body rebase marker, the latest
-  `@dependabot rebase|recreate` request (and whether `dependabot[bot]` reacted to
-  it), and the latest `dependabot[bot]` commit and comment times. `null` on a
-  failed read.
-- `classifyDependabotResponse(snapshot, { now, ackGraceMs? })` — pure. `answered`
-  when the PR closed, Dependabot pushed or commented after the request, the body
-  shows `Dependabot rebase failed`, or a self-started rebase finished; `missed` when the request is older than the
-  ack grace (default 180 s) and Dependabot never reacted; otherwise `pending`. While
-  the body says `Dependabot is rebasing this PR` it is `pending` when there is no
-  request, or when Dependabot already pushed or replied after the latest one (a new,
-  self-started rebase that the earlier answer says nothing about). An unanswered
-  request still falls through to `missed`. The marker has no timestamp, so one that
-  never clears after an answered request reads `pending` until the wait times out:
-  a slower outcome, but never a false `answered`.
-  Dependabot acks a command it picks up with a 👍 within seconds, so no reaction
-  means it dropped the request. An acknowledged request stays `pending`.
-- `waitForDependabot(repo, prs, { all?, intervalMs?, timeoutMs?, ackGraceMs? })` —
-  polls until the first PR resolves (or every PR with `all`). Outcome is
-  `answered` / `missed` / `timeout` / `error` (5 consecutive failed reads); with
-  `all`, any missed PR makes the outcome `missed`. Clock, sleeper and reader are
-  injectable.
+`waitForDependabot` / `ai-wait-for-dependabot` (wait on a `@dependabot` request,
+with missed-request detection) and `sweepDependabot` / `ai-dependabot-sweep` (work
+the open Dependabot PRs through conflict lanes until only agent work is left) are
+documented on [dependabot](dependabot.md).
 
 ### Merge-safety waiting (`merge-safety-state.ts`, `merge-safety-verdict.ts`, `wait-for-merge-safety.ts`)
 
@@ -270,60 +249,6 @@ previousHead? })` — polls until the verdict is final. Outcome is one of the ab
   and until the head moves off it, its old `Update required` (or any non-final or
   `failed` verdict) reads as "update not landed yet" instead of `blocked`. A
   `passed` verdict there still counts: the update had nothing to do. Clock, sleeper and reader are injectable.
-
-### Dependabot sweep (`conflict-lanes.ts`, `dependabot-sweep*.ts`)
-
-Drives a repo's open Dependabot PRs as far as automation can take them, so the
-agent is left only with the PRs that need judgment. The sweep **never arms,
-approves, reviews or merges**. Arming belongs to the repo's automation (in this
-fleet, bot-automerge arms patch/minor bumps) or to the agent that approves a
-major. Everything else belongs to the agent too.
-
-- `buildConflictLanes(prs)` / `pickLeader(lane, rank)` are pure. A **conflict
-  lane** is a connected group of PRs linked by shared changed files. PRs in
-  different lanes merge in either order. PRs in one lane can't both stay current,
-  so only the lane's leader is refreshed.
-- `sweepPass(repo, opts, memory)` handles one pass. It reads every open Dependabot
-  PR. A PR counts as armed when GitHub's native `auto_merge` is set, never by label.
-  Armed, unparked PRs are grouped into lanes. Each stale lane leader goes through
-  `refreshPr`, and every PR gets a status:
-  - `parked`: has a park label.
-  - `automation-pending`: unarmed, and its head is still inside the automation
-    grace window.
-  - `needs-review`: unarmed past the grace window. The reason notes when a new
-    head disarmed a PR seen armed earlier in the run.
-  - `refreshing`: a rebase was requested or is running.
-  - `needs-escalation`: `refreshPr` escalated or failed.
-  - `needs-fix`: current, with red CI.
-  - `waiting-ci`: current, with CI still running.
-  - `awaiting-merge`: current and green.
-  - `not-merging`: green but unmerged past `notMergingAfterMs`.
-  - `awaiting-lane`: a stale follower waiting on its leader.
-  - `closed`, `unreadable`.
-
-  Leaders are ranked in this order: rebasing, current, stale, red, stuck.
-
-- Staleness: a merge conflict, any `staleLabels` label, or `behind_by > 0` from the
-  compare API. When the `staleCheck` check-run is present on the head, the labels
-  alone decide, so a merge-safety repo doesn't rebase PRs whose verdict says they
-  can wait. Every label and check name comes from the caller. The package
-  hard-codes none.
-- A **re-review gate** (`rereviewGate: { check, pattern }`) sends an armed,
-  current PR back to the agent as `needs-review` instead of `needs-fix`. It fires
-  when the named check-run failed and its output summary matches the pattern. It
-  is for a guard that fails when the armed change is no longer the reviewed one,
-  such as pr-policy's `auto-merge` finding (`--rereview-check pr-policy
---rereview-pattern '❌ \*\*auto-merge\*\*'`). The sweep never re-arms: GitHub keeps
-  auto-merge on across a rebase, and re-arming after a material change needs a
-  review.
-- The grace window exists because `pull_request_target` workflow runs record the
-  base SHA, so "has automation run on this head" can't be read. The head commit's
-  age stands in for it.
-- `sweepDependabot(repo, opts)` loops `sweepPass` every `intervalMs` until no PR
-  has an active status (`automation-pending`, `refreshing`, `waiting-ci`,
-  `awaiting-merge`) or `timeoutMs` runs out. `once` runs a single pass. The result
-  has the last pass's PRs, the PRs that merged or closed during the run (`left`),
-  `passes`, `settled` and `timedOut`.
 
 ### Discussions (`discussions.ts`)
 
@@ -377,20 +302,12 @@ a record as a hidden marker), `ai-read-json-marker [--repo <owner/repo>]
 `ai-pr-refresh [--repo <owner/repo>] [--force] [--json] <pr>` (bring a PR current;
 prints the outcome and reason, exits 0 for a settled outcome, 1 for `failed`, 3 for
 `escalate`),
-`ai-wait-for-dependabot [--repo <owner/repo>] [--all] [--interval <s>] [--timeout <s>]
-[--ack-grace <s>] <pr>…` (exit 0 answered · 1 timeout · 2 read failure/usage ·
-3 missed — Dependabot never acknowledged the request; re-request or check the PR),
 `ai-wait-for-merge-safety [--repo <owner/repo>] [--interval <s>] [--timeout <s>]
 [--no-verdict-grace <s>] [--previous-head <sha>] [--json] <pr>` (exit 0 passed ·
 1 timeout · 2 read failure/usage · 3 failed · 4 blocked — `Update required`, update
 the branch · 5 no verdict on the head · 6 merged · 7 closed unmerged),
-`ai-dependabot-sweep [--repo <owner/repo>] [--once] [--json] [--park-label <l>]…
-[--stale-label <l>]… [--stale-check <check-run>] [--rereview-check <check-run>
---rereview-pattern <regex>] [--automation-grace <s>]
-[--not-merging-after <s>] [--interval <s>] [--timeout <s>]` (sweep the repo's
-Dependabot PRs until only agent work is left; defaults: grace 600 s, not-merging
-300 s, interval 60 s, timeout 1800 s; exit 0 settled · 1 read failure · 2 usage ·
-3 still in motion — timed out, or `--once` with work in flight).
+`ai-wait-for-dependabot` and `ai-dependabot-sweep` (flags and exit codes on
+[dependabot](dependabot.md)).
 
 `ai-origin-stamp` is the odd one out — not an interactive command but a
 `PostToolUse` **hook** entrypoint. It reads the hook payload as JSON on stdin,

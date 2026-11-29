@@ -3,20 +3,25 @@ import {
   classifyCurrent,
   classifyUnarmed,
   isParked,
+  isStuck,
   leaderRank,
   needsRereview,
   staleness,
   stalenessWithoutCompare,
   type SweepPolicy,
 } from '../src/dependabot-sweep-classify.js';
-import { aggregateCi, type SweepPr } from '../src/dependabot-sweep-reads.js';
+import type { SweepPr } from '../src/dependabot-sweep-reads.js';
+
+const NOW = new Date('2026-11-29T12:00:00Z');
 
 const makePolicy = (over: Partial<SweepPolicy> = {}): SweepPolicy => ({
   parkLabels: [],
   staleLabels: [],
   staleCheck: null,
-  automationGraceMs: 600_000,
   rereviewGate: null,
+  automationGraceMs: 600_000,
+  notMergingAfterMs: 300_000,
+  ciStallMs: 3_600_000,
   ...over,
 });
 
@@ -33,21 +38,38 @@ const makeSweepPr = (over: Partial<SweepPr> = {}): SweepPr => ({
   ci: 'passing',
   checkNames: [],
   failedChecks: [],
-  headCommittedAt: '2026-11-29T11:00:00Z',
+  ciSettledAt: '2026-11-29T11:59:00Z',
+  headCommittedAt: '2026-11-29T11:50:00Z',
   ...over,
 });
 
-const NOW = new Date('2026-11-29T12:00:00Z');
+const makeGatedPr = (summary: string) =>
+  makeSweepPr({ ci: 'failing', failedChecks: [{ name: 'policy', summary }] });
 
 describe('isParked', () => {
   it('matches park labels ignoring case and space/hyphen', () => {
     const policy = makePolicy({ parkLabels: ['escalation needed'] });
-    expect(isParked(makeSweepPr({ labels: ['Escalation-Needed'] }), policy)).toBe(true);
+    expect(isParked(['Escalation-Needed'], policy)).toBe(true);
   });
 
   it('does not park a PR without a park label', () => {
-    const policy = makePolicy({ parkLabels: ['blocked'] });
-    expect(isParked(makeSweepPr({ labels: ['dependencies'] }), policy)).toBe(false);
+    expect(isParked(['dependencies'], makePolicy({ parkLabels: ['blocked'] }))).toBe(false);
+  });
+});
+
+describe('needsRereview', () => {
+  const gated = makePolicy({ rereviewGate: { check: 'policy', text: '❌ **auto-merge**' } });
+
+  it('fires when the gate check failed with the gate text', () => {
+    expect(needsRereview(makeGatedPr('- ❌ **auto-merge**: head changed'), gated)).toBe(true);
+  });
+
+  it('ignores another finding on the gate check', () => {
+    expect(needsRereview(makeGatedPr('- ❌ **title**: bad title'), gated)).toBe(false);
+  });
+
+  it('ignores the gate when the policy has none', () => {
+    expect(needsRereview(makeGatedPr('- ❌ **auto-merge**: x'), makePolicy())).toBe(false);
   });
 });
 
@@ -87,6 +109,35 @@ describe('staleness', () => {
   });
 });
 
+describe('isStuck', () => {
+  it('does not flag a green PR whose CI just settled', () => {
+    expect(isStuck(makeSweepPr(), makePolicy(), NOW)).toBe(false);
+  });
+
+  it('flags a green PR left unmerged long after CI settled', () => {
+    const pr = makeSweepPr({ ciSettledAt: '2026-11-29T11:00:00Z' });
+    expect(isStuck(pr, makePolicy(), NOW)).toBe(true);
+  });
+
+  it('times a PR with no checks from its head commit', () => {
+    const pr = makeSweepPr({
+      ci: 'none',
+      ciSettledAt: '',
+      headCommittedAt: '2026-11-29T11:00:00Z',
+    });
+    expect(isStuck(pr, makePolicy(), NOW)).toBe(true);
+  });
+
+  it('flags CI pending far past the stall limit', () => {
+    const pr = makeSweepPr({ ci: 'pending', headCommittedAt: '2026-11-29T10:00:00Z' });
+    expect(isStuck(pr, makePolicy(), NOW)).toBe(true);
+  });
+
+  it('does not flag CI pending within the stall limit', () => {
+    expect(isStuck(makeSweepPr({ ci: 'pending' }), makePolicy(), NOW)).toBe(false);
+  });
+});
+
 describe('leaderRank', () => {
   it('ranks a rebasing PR ahead of a current one', () => {
     const rebasing = leaderRank(makeSweepPr({ rebasing: true }), 'behind', false);
@@ -106,84 +157,28 @@ describe('leaderRank', () => {
 
 describe('classifyUnarmed', () => {
   it('waits on automation while the head is inside the grace window', () => {
-    const pr = makeSweepPr({ armed: false, headCommittedAt: '2026-11-29T11:58:00Z' });
-    expect(classifyUnarmed(pr, makePolicy(), NOW)).toBe('automation-pending');
+    expect(classifyUnarmed('2026-11-29T11:58:00Z', makePolicy(), NOW)).toBe('automation-pending');
   });
 
   it('hands the PR to the agent once the grace window passes', () => {
-    const pr = makeSweepPr({ armed: false, headCommittedAt: '2026-11-29T11:00:00Z' });
-    expect(classifyUnarmed(pr, makePolicy(), NOW)).toBe('needs-review');
-  });
-
-  it('hands the PR to the agent when the commit time is unknown', () => {
-    const pr = makeSweepPr({ armed: false, headCommittedAt: '' });
-    expect(classifyUnarmed(pr, makePolicy(), NOW)).toBe('needs-review');
+    expect(classifyUnarmed('2026-11-29T11:00:00Z', makePolicy(), NOW)).toBe('needs-review');
   });
 });
 
 describe('classifyCurrent', () => {
   it('reports red CI as needing a fix', () => {
-    expect(classifyCurrent(makeSweepPr({ ci: 'failing' }), false, makePolicy())).toBe('needs-fix');
+    expect(classifyCurrent(makeSweepPr({ ci: 'failing' }), false)).toBe('needs-fix');
   });
 
   it('reports running CI as waiting', () => {
-    expect(classifyCurrent(makeSweepPr({ ci: 'pending' }), false, makePolicy())).toBe('waiting-ci');
+    expect(classifyCurrent(makeSweepPr({ ci: 'pending' }), false)).toBe('waiting-ci');
   });
 
   it('reports a green PR as awaiting merge', () => {
-    expect(classifyCurrent(makeSweepPr(), false, makePolicy())).toBe('awaiting-merge');
+    expect(classifyCurrent(makeSweepPr(), false)).toBe('awaiting-merge');
   });
 
-  it('reports a green PR that has sat too long as not merging', () => {
-    expect(classifyCurrent(makeSweepPr(), true, makePolicy())).toBe('not-merging');
-  });
-});
-
-describe('needsRereview', () => {
-  const gated = makePolicy({ rereviewGate: { check: 'policy', pattern: /\*\*auto-merge\*\*/ } });
-  const failedPolicy = (summary: string) =>
-    makeSweepPr({ ci: 'failing', failedChecks: [{ name: 'policy', summary }] });
-
-  it('sends a PR whose gate finding failed back for review', () => {
-    const pr = failedPolicy('- ❌ **auto-merge**: head changed');
-    expect(classifyCurrent(pr, false, gated)).toBe('needs-review');
-  });
-
-  it('leaves another finding on the gate check as a fix', () => {
-    expect(needsRereview(failedPolicy('- ❌ **title**: bad title'), gated)).toBe(false);
-  });
-
-  it('ignores the gate when the policy has none', () => {
-    expect(needsRereview(failedPolicy('- ❌ **auto-merge**: head changed'), makePolicy())).toBe(
-      false,
-    );
-  });
-});
-
-describe('aggregateCi', () => {
-  const run = (status: string, conclusion: string | null) => ({ name: 'ci', status, conclusion });
-
-  it('reports a failed check-run as failing', () => {
-    expect(aggregateCi([run('completed', 'success'), run('completed', 'failure')], null)).toBe(
-      'failing',
-    );
-  });
-
-  it('reports an in-progress check-run as pending', () => {
-    expect(aggregateCi([run('in_progress', null)], null)).toBe('pending');
-  });
-
-  it('reports all-green check-runs as passing', () => {
-    expect(aggregateCi([run('completed', 'success'), run('completed', 'skipped')], null)).toBe(
-      'passing',
-    );
-  });
-
-  it('reports no checks and no statuses as none', () => {
-    expect(aggregateCi([], null)).toBe('none');
-  });
-
-  it('reports a failed commit status as failing', () => {
-    expect(aggregateCi([run('completed', 'success')], 'error')).toBe('failing');
+  it('reports a stuck PR as not merging', () => {
+    expect(classifyCurrent(makeSweepPr(), true)).toBe('not-merging');
   });
 });

@@ -1,9 +1,5 @@
-import {
-  newSweepMemory,
-  sweepPass,
-  type SweepPassOptions,
-  type SweepPrReport,
-} from './dependabot-sweep-pass.js';
+import { newSweepMemory, sweepPass, type SweepPassOptions } from './dependabot-sweep-pass.js';
+import type { SweepPrReport } from './dependabot-sweep-lanes.js';
 
 /**
  * Drive a repo's open Dependabot PRs as far as automation can take them, then

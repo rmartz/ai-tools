@@ -2,9 +2,10 @@ import type { SweepPr } from './dependabot-sweep-reads.js';
 
 /**
  * The pure decisions behind the Dependabot sweep: whether a PR is parked,
- * whether it is stale, how it ranks for its conflict lane's lead, and what its
- * status is once the pass has acted. Every label and check name is supplied by
- * the caller: this package knows no consumer's labels.
+ * whether it is stale, whether it is stuck, how it ranks for its conflict
+ * lane's lead, and what its status is. Every label and check name is supplied
+ * by the caller: this package knows no consumer's labels. Nothing here keeps
+ * state between passes, so a fresh process (`--once`) decides the same way.
  */
 
 export interface SweepPolicy {
@@ -18,14 +19,18 @@ export interface SweepPolicy {
    * Without it (or when the check is absent) any `behind_by > 0` is stale.
    */
   staleCheck: string | null;
+  /**
+   * A failed check-run whose output summary contains `text` means the armed
+   * change is no longer the one that was reviewed: the PR goes back to the
+   * agent for re-review and re-arming. `null` disables the test.
+   */
+  rereviewGate: { check: string; text: string } | null;
   /** How long an unarmed PR's head may wait for automation to arm it. */
   automationGraceMs: number;
-  /**
-   * A failed check-run whose output summary matches `pattern` means the armed
-   * change is no longer the one that was reviewed: the PR goes back to the agent
-   * for re-review and re-arming instead of a fix. `null` disables the test.
-   */
-  rereviewGate: { check: string; pattern: RegExp } | null;
+  /** How long an armed, current, green PR may sit unmerged after CI settles. */
+  notMergingAfterMs: number;
+  /** How long an armed, current PR's CI may stay pending after its head was pushed. */
+  ciStallMs: number;
 }
 
 export const SWEEP_STATUSES = [
@@ -33,6 +38,7 @@ export const SWEEP_STATUSES = [
   'automation-pending',
   'needs-review',
   'refreshing',
+  'retrying',
   'needs-escalation',
   'needs-fix',
   'waiting-ci',
@@ -40,7 +46,6 @@ export const SWEEP_STATUSES = [
   'not-merging',
   'awaiting-lane',
   'closed',
-  'unreadable',
 ] as const;
 export type SweepStatus = (typeof SWEEP_STATUSES)[number];
 
@@ -48,6 +53,7 @@ export type SweepStatus = (typeof SWEEP_STATUSES)[number];
 export const ACTIVE_STATUSES: ReadonlySet<SweepStatus> = new Set([
   'automation-pending',
   'refreshing',
+  'retrying',
   'waiting-ci',
   'awaiting-merge',
 ]);
@@ -63,13 +69,22 @@ function normalizeLabel(label: string): string {
     .replace(/[\s-]+/g, ' ');
 }
 
-function hasAnyLabel(pr: SweepPr, labels: readonly string[]): boolean {
-  const wanted = new Set(labels.map(normalizeLabel));
-  return pr.labels.some((l) => wanted.has(normalizeLabel(l)));
+function hasAnyLabel(labels: readonly string[], wanted: readonly string[]): boolean {
+  const set = new Set(wanted.map(normalizeLabel));
+  return labels.some((l) => set.has(normalizeLabel(l)));
 }
 
-export function isParked(pr: SweepPr, policy: SweepPolicy): boolean {
-  return hasAnyLabel(pr, policy.parkLabels);
+export function isParked(labels: readonly string[], policy: SweepPolicy): boolean {
+  return hasAnyLabel(labels, policy.parkLabels);
+}
+
+/** The re-review gate failed on the head: the armed change needs the agent again. */
+export function needsRereview(pr: SweepPr, policy: SweepPolicy): boolean {
+  const gate = policy.rereviewGate;
+  return (
+    gate !== null &&
+    pr.failedChecks.some((c) => c.name === gate.check && c.summary.includes(gate.text))
+  );
 }
 
 /**
@@ -78,7 +93,7 @@ export function isParked(pr: SweepPr, policy: SweepPolicy): boolean {
  */
 export function stalenessWithoutCompare(pr: SweepPr, policy: SweepPolicy): Staleness | undefined {
   if (pr.mergeable === false) return 'conflict';
-  if (hasAnyLabel(pr, policy.staleLabels)) return 'label';
+  if (hasAnyLabel(pr.labels, policy.staleLabels)) return 'label';
   if (policy.staleCheck !== null && pr.checkNames.includes(policy.staleCheck)) return null;
   return undefined;
 }
@@ -88,6 +103,20 @@ export function staleness(pr: SweepPr, policy: SweepPolicy, behindBy: number): S
   const settled = stalenessWithoutCompare(pr, policy);
   if (settled !== undefined) return settled;
   return behindBy > 0 ? 'behind' : null;
+}
+
+const elapsed = (since: string, now: Date) => now.getTime() - Date.parse(since);
+
+/**
+ * A current, armed PR that has stopped moving: green yet unmerged well after
+ * CI settled (something else holds the merge), or CI pending far longer than
+ * any run should take (a hold, or a run that never started). Judged from the
+ * head's own timestamps, so it needs no memory of earlier passes.
+ */
+export function isStuck(pr: SweepPr, policy: SweepPolicy, now: Date): boolean {
+  if (pr.rebasing || pr.ci === 'failing') return false;
+  if (pr.ci === 'pending') return elapsed(pr.headCommittedAt, now) >= policy.ciStallMs;
+  return elapsed(pr.ciSettledAt || pr.headCommittedAt, now) >= policy.notMergingAfterMs;
 }
 
 /**
@@ -103,28 +132,20 @@ export function leaderRank(pr: SweepPr, stale: Staleness, stuck: boolean): numbe
 }
 
 /** An unarmed PR: automation may still arm it, or the agent must take it. */
-export function classifyUnarmed(pr: SweepPr, policy: SweepPolicy, now: Date): SweepStatus {
-  const committed = Date.parse(pr.headCommittedAt);
-  if (Number.isNaN(committed)) return 'needs-review';
-  return now.getTime() - committed < policy.automationGraceMs
+export function classifyUnarmed(
+  headCommittedAt: string,
+  policy: SweepPolicy,
+  now: Date,
+): SweepStatus {
+  return elapsed(headCommittedAt, now) < policy.automationGraceMs
     ? 'automation-pending'
     : 'needs-review';
 }
 
-/** The re-review gate failed on the head: the armed change needs the agent again. */
-export function needsRereview(pr: SweepPr, policy: SweepPolicy): boolean {
-  const gate = policy.rereviewGate;
-  return (
-    gate !== null &&
-    pr.failedChecks.some((c) => c.name === gate.check && gate.pattern.test(c.summary))
-  );
-}
-
-/** An armed PR that is current: its CI decides. */
-export function classifyCurrent(pr: SweepPr, stuck: boolean, policy: SweepPolicy): SweepStatus {
+/** An armed PR that is current: its CI and the stuck timer decide. */
+export function classifyCurrent(pr: SweepPr, stuck: boolean): SweepStatus {
   if (pr.rebasing) return 'refreshing';
-  if (needsRereview(pr, policy)) return 'needs-review';
   if (pr.ci === 'failing') return 'needs-fix';
-  if (pr.ci === 'pending') return 'waiting-ci';
-  return stuck ? 'not-merging' : 'awaiting-merge';
+  if (stuck) return 'not-merging';
+  return pr.ci === 'pending' ? 'waiting-ci' : 'awaiting-merge';
 }

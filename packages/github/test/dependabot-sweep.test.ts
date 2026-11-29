@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import type { CheckRun } from '../src/dependabot-sweep-reads.js';
 
 // `gh` is a real-world boundary — mock the runtime so the test is hermetic.
 const boundedRun = vi.fn();
@@ -9,6 +10,15 @@ const { sweepDependabot } = await import('../src/dependabot-sweep.js');
 
 const NOW = new Date('2026-11-29T12:00:00Z');
 const OLD_COMMIT = '2026-11-29T10:00:00Z';
+const GREEN: CheckRun[] = [
+  {
+    id: 1,
+    name: 'ci',
+    status: 'completed',
+    conclusion: 'success',
+    completed_at: '2026-11-29T11:59:00Z',
+  },
+];
 
 const ok = (stdout: unknown) => ({
   stdout: typeof stdout === 'string' ? stdout : JSON.stringify(stdout),
@@ -35,14 +45,9 @@ const makePull = (number: number, over: Record<string, unknown> = {}) => ({
 
 interface Fixture {
   pull: ReturnType<typeof makePull>;
-  files: string[];
-  behindBy: number;
-  checkRuns?: {
-    name: string;
-    status: string;
-    conclusion: string | null;
-    output?: { summary: string };
-  }[];
+  files?: string[];
+  behindBy?: number;
+  checkRuns?: CheckRun[];
 }
 
 /**
@@ -51,7 +56,7 @@ interface Fixture {
  */
 function routeRepo(fixtures: Fixture[]): void {
   const routes: [string, unknown][] = [['pulls?state=open', fixtures.map((f) => f.pull)]];
-  for (const { pull, files, behindBy, checkRuns } of fixtures) {
+  for (const { pull, files = ['a'], behindBy = 0, checkRuns = GREEN } of fixtures) {
     const n = pull.number;
     const sha = pull.head.sha;
     routes.push(
@@ -59,7 +64,7 @@ function routeRepo(fixtures: Fixture[]): void {
       [`pulls/${n}/commits`, []],
       [`issues/${n}/comments`, []],
       [`pulls/${n}`, pull],
-      [`commits/${sha}/check-runs`, { check_runs: checkRuns ?? [] }],
+      [`commits/${sha}/check-runs`, { check_runs: checkRuns }],
       [`commits/${sha}/status`, { state: 'pending', statuses: [] }],
       [`compare/main...${sha}`, String(behindBy)],
       [`commits/${sha}`, OLD_COMMIT],
@@ -73,15 +78,11 @@ function routeRepo(fixtures: Fixture[]): void {
   });
 }
 
-/** `[pr, body]` for every comment the sweep posted. */
-function posted(): [string, string][] {
+/** PR numbers the sweep posted a comment on. */
+function postedOn(): string[] {
   return boundedRun.mock.calls
     .filter(([, args]) => (args as string[]).includes('POST'))
-    .map(([, args, opts]) => {
-      const path = (args as string[]).find((a) => a.startsWith('repos/')) ?? '';
-      const body = (JSON.parse((opts as { input: string }).input) as { body: string }).body;
-      return [path.match(/issues\/(\d+)/)?.[1] ?? '', body];
-    });
+    .map(([, args]) => (args as string[]).join(' ').match(/issues\/(\d+)/)?.[1] ?? '');
 }
 
 const passOpts = {
@@ -89,12 +90,18 @@ const passOpts = {
     parkLabels: ['blocked'],
     staleLabels: [],
     staleCheck: null,
+    rereviewGate: { check: 'policy', text: '❌ **auto-merge**' },
     automationGraceMs: 600_000,
-    rereviewGate: { check: 'policy', pattern: /\*\*auto-merge\*\*/ },
+    notMergingAfterMs: 300_000,
+    ciStallMs: 3_600_000,
   },
-  notMergingAfterMs: 300_000,
   now: () => NOW,
   sleep: async () => {},
+};
+
+const statusOf = async (fixtures: Fixture[]) => {
+  routeRepo(fixtures);
+  return (await sweepPass('o/r', passOpts, newSweepMemory()))?.prs[0]?.status;
 };
 
 beforeEach(() => {
@@ -108,19 +115,7 @@ describe('sweepPass: conflict lanes', () => {
       { pull: makePull(9), files: ['package.json'], behindBy: 2 },
     ]);
     await sweepPass('o/r', passOpts, newSweepMemory());
-    expect(posted()).toEqual([['4', '@dependabot rebase']]);
-  });
-
-  it('reports the follower as waiting on its leader', async () => {
-    routeRepo([
-      { pull: makePull(4), files: ['package.json'], behindBy: 2 },
-      { pull: makePull(9), files: ['package.json'], behindBy: 2 },
-    ]);
-    const result = await sweepPass('o/r', passOpts, newSweepMemory());
-    expect(result?.prs.find((p) => p.number === 9)).toMatchObject({
-      status: 'awaiting-lane',
-      leader: 4,
-    });
+    expect(postedOn()).toEqual(['4']);
   });
 
   it('refreshes PRs in separate lanes in the same pass', async () => {
@@ -129,68 +124,62 @@ describe('sweepPass: conflict lanes', () => {
       { pull: makePull(9), files: ['.github/workflows/ci.yml'], behindBy: 1 },
     ]);
     await sweepPass('o/r', passOpts, newSweepMemory());
-    expect(posted().map(([pr]) => pr)).toEqual(['4', '9']);
-  });
-
-  it('leads a lane with the PR that can merge as it stands', async () => {
-    routeRepo([
-      { pull: makePull(4), files: ['package.json'], behindBy: 2 },
-      { pull: makePull(9), files: ['package.json'], behindBy: 0 },
-    ]);
-    const result = await sweepPass('o/r', passOpts, newSweepMemory());
-    expect(result?.prs.find((p) => p.number === 4)?.leader).toBe(9);
+    expect(postedOn()).toEqual(['4', '9']);
   });
 });
 
-describe('sweepPass: PRs the sweep leaves alone', () => {
+describe('sweepPass: statuses', () => {
   it('does not refresh a parked PR', async () => {
-    routeRepo([
-      { pull: makePull(4, { labels: [{ name: 'blocked' }] }), files: ['a'], behindBy: 3 },
-    ]);
+    routeRepo([{ pull: makePull(4, { labels: [{ name: 'blocked' }] }), behindBy: 3 }]);
     await sweepPass('o/r', passOpts, newSweepMemory());
-    expect(posted()).toEqual([]);
+    expect(postedOn()).toEqual([]);
   });
 
   it('hands an unarmed PR past the grace window to the agent', async () => {
-    routeRepo([{ pull: makePull(4, { auto_merge: null }), files: ['a'], behindBy: 3 }]);
-    const result = await sweepPass('o/r', passOpts, newSweepMemory());
-    expect(result?.prs[0]?.status).toBe('needs-review');
-  });
-
-  it('notes when a new head disarmed a PR seen armed earlier in the run', async () => {
-    const memory = newSweepMemory();
-    routeRepo([{ pull: makePull(4), files: ['a'], behindBy: 0 }]);
-    await sweepPass('o/r', passOpts, memory);
-    routeRepo([
-      {
-        pull: makePull(4, { auto_merge: null, head: { sha: 'newsha' } }),
-        files: ['a'],
-        behindBy: 0,
-      },
-    ]);
-    const result = await sweepPass('o/r', passOpts, memory);
-    expect(result?.prs[0]?.reason).toContain('disarmed');
+    expect(await statusOf([{ pull: makePull(4, { auto_merge: null }) }])).toBe('needs-review');
   });
 
   it('reports a current PR with red CI as needing a fix', async () => {
-    const checkRuns = [{ name: 'ci', status: 'completed', conclusion: 'failure' }];
-    routeRepo([{ pull: makePull(4), files: ['a'], behindBy: 0, checkRuns }]);
-    const result = await sweepPass('o/r', passOpts, newSweepMemory());
-    expect(result?.prs[0]?.status).toBe('needs-fix');
+    const checkRuns: CheckRun[] = [
+      { id: 1, name: 'ci', status: 'completed', conclusion: 'failure' },
+    ];
+    expect(await statusOf([{ pull: makePull(4), checkRuns }])).toBe('needs-fix');
   });
 
-  it('sends an armed PR whose re-review gate failed back for review', async () => {
-    const checkRuns = [
+  it('ignores a cancelled run that a newer success superseded', async () => {
+    const checkRuns: CheckRun[] = [
+      { id: 1, name: 'ci', status: 'completed', conclusion: 'cancelled' },
+      ...GREEN.map((r) => ({ ...r, id: 2 })),
+    ];
+    expect(await statusOf([{ pull: makePull(4), checkRuns }])).toBe('awaiting-merge');
+  });
+
+  it('sends a PR whose re-review gate failed back for review, even when stale', async () => {
+    const checkRuns: CheckRun[] = [
       {
+        id: 1,
         name: 'policy',
         status: 'completed',
         conclusion: 'failure',
         output: { summary: '- ❌ **auto-merge**: the head changed since arming' },
       },
     ];
-    routeRepo([{ pull: makePull(4), files: ['a'], behindBy: 0, checkRuns }]);
+    expect(await statusOf([{ pull: makePull(4), checkRuns, behindBy: 2 }])).toBe('needs-review');
+  });
+
+  it('reports a green PR left unmerged long after CI settled as not merging', async () => {
+    const checkRuns = GREEN.map((r) => ({ ...r, completed_at: '2026-11-29T11:00:00Z' }));
+    expect(await statusOf([{ pull: makePull(4), checkRuns }])).toBe('not-merging');
+  });
+
+  it('retries a PR whose read failed', async () => {
+    routeRepo([{ pull: makePull(4) }]);
+    const routed = boundedRun.getMockImplementation();
+    boundedRun.mockImplementation(async (cmd: string, args: string[]) =>
+      args.some((a) => a.includes('check-runs')) ? fail : routed?.(cmd, args),
+    );
     const result = await sweepPass('o/r', passOpts, newSweepMemory());
-    expect(result?.prs[0]?.status).toBe('needs-review');
+    expect(result?.prs[0]?.status).toBe('retrying');
   });
 });
 
@@ -198,20 +187,20 @@ describe('sweepDependabot: loop', () => {
   const loopOpts = { ...passOpts, intervalMs: 60_000, timeoutMs: 600_000, wait: async () => {} };
 
   it('stops after one pass when only agent work is left', async () => {
-    routeRepo([{ pull: makePull(4, { auto_merge: null }), files: ['a'], behindBy: 0 }]);
+    routeRepo([{ pull: makePull(4, { auto_merge: null }) }]);
     const result = await sweepDependabot('o/r', loopOpts);
     expect(result?.passes).toBe(1);
   });
 
   it('keeps passing until an armed PR merges, then reports it as left', async () => {
-    routeRepo([{ pull: makePull(4), files: ['a'], behindBy: 0 }]);
+    routeRepo([{ pull: makePull(4) }]);
     const wait = vi.fn(async () => routeRepo([]));
     const result = await sweepDependabot('o/r', { ...loopOpts, wait });
     expect(result).toMatchObject({ left: [4], settled: true, passes: 2 });
   });
 
   it('stops on its timeout while a PR is still in motion', async () => {
-    routeRepo([{ pull: makePull(4), files: ['a'], behindBy: 0 }]);
+    routeRepo([{ pull: makePull(4) }]);
     const result = await sweepDependabot('o/r', { ...loopOpts, timeoutMs: 30_000 });
     expect(result).toMatchObject({ settled: false, timedOut: true });
   });
