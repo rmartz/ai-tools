@@ -19,6 +19,7 @@ import {
   staleness,
   stalenessWithoutCompare,
   type SweepPolicy,
+  type SweepStatus,
 } from './dependabot-sweep-classify.js';
 import { actOnLane, report, type ArmedPr, type SweepPrReport } from './dependabot-sweep-lanes.js';
 
@@ -30,15 +31,25 @@ import { actOnLane, report, type ArmedPr, type SweepPrReport } from './dependabo
  * to the agent.
  */
 
-/** Caches carried between passes of one run. Decisions never depend on them. */
+/**
+ * What one run carries between passes: per-SHA read caches, plus two in-run
+ * shortcuts keyed `<pr>@<sha>` that clear when the head moves. Every timer is
+ * judged from GitHub state, so a fresh process (`--once`) reaches the same
+ * statuses; it only spends the refresh calls these shortcuts save.
+ */
 export interface SweepMemory {
   cache: ShaCache;
-  /** `<pr>@<sha>` keys whose refresh escalated: skipped until the head moves. */
+  /** Heads whose refresh escalated: reported without another `refreshPr`. */
   escalated: Set<string>;
+  /** Failed reads or refresh calls per head, capped at {@link MAX_FAILURES}. */
+  failures: Map<string, number>;
 }
 
+/** Consecutive failures on one head before it goes to the agent instead of retrying. */
+export const MAX_FAILURES = 3;
+
 export function newSweepMemory(): SweepMemory {
-  return { cache: newShaCache(), escalated: new Set() };
+  return { cache: newShaCache(), escalated: new Set(), failures: new Map() };
 }
 
 export interface SweepPassOptions extends GhCallOptions {
@@ -52,14 +63,19 @@ export interface SweepPassResult {
   active: boolean;
 }
 
-const escalationKey = (pr: Pick<SweepPr, 'number' | 'headSha'>) => `${pr.number}@${pr.headSha}`;
+const headKey = (pr: Pick<SweepPr, 'number' | 'headSha'>) => `${pr.number}@${pr.headSha}`;
 
-const retrying = (pr: ListedPr, reason: string): SweepPrReport => ({
+const listedReport = (pr: ListedPr, status: SweepStatus, reason: string): SweepPrReport => ({
   number: pr.number,
   title: pr.title,
-  status: 'retrying',
+  status,
   reason,
 });
+
+function countFailure(memory: SweepMemory, pr: Pick<SweepPr, 'number' | 'headSha'>): void {
+  const key = headKey(pr);
+  memory.failures.set(key, (memory.failures.get(key) ?? 0) + 1);
+}
 
 async function unarmedReport(
   repo: string,
@@ -69,13 +85,16 @@ async function unarmedReport(
   now: Date,
 ): Promise<SweepPrReport> {
   const committedAt = await readCommittedAt(repo, pr.headSha, memory.cache, opts);
-  if (committedAt === null) return retrying(pr, 'could not read the head commit');
+  if (committedAt === null) {
+    countFailure(memory, pr);
+    return listedReport(pr, 'retrying', 'could not read the head commit');
+  }
   const status = classifyUnarmed(committedAt, opts.policy, now);
   const reason =
     status === 'automation-pending'
       ? 'not armed yet; automation may still arm it'
-      : 'not armed: needs agent review (and arming on approval)';
-  return { number: pr.number, title: pr.title, status, reason };
+      : 'not armed: automation declined it (a major, red CI or a conflict); the agent decides';
+  return listedReport(pr, status, reason);
 }
 
 /** Settle an armed PR's staleness, reading `behind_by` only when needed. */
@@ -91,8 +110,7 @@ async function readArmed(
     if (read === null) return null;
     behindBy = read;
   }
-  const stale = staleness(pr, opts.policy, behindBy);
-  return { pr, stale, stuck: stale === null && isStuck(pr, opts.policy, now) };
+  return { pr, stale: staleness(pr, opts.policy, behindBy), stuck: isStuck(pr, opts.policy, now) };
 }
 
 /** Run one sweep pass over `repo`, or `null` when the PR list cannot be read. */
@@ -109,26 +127,33 @@ export async function sweepPass(
   let holdRefreshes = false;
 
   for (const pr of listed) {
+    const failures = memory.failures.get(headKey(pr)) ?? 0;
     if (isParked(pr.labels, opts.policy)) {
-      const parked = { number: pr.number, title: pr.title, status: 'parked' as const };
-      reports.set(pr.number, { ...parked, reason: 'parked by label' });
-      continue;
-    }
-    if (!pr.armed) {
+      reports.set(pr.number, listedReport(pr, 'parked', 'parked by label'));
+    } else if (failures >= MAX_FAILURES) {
+      reports.set(pr.number, listedReport(pr, 'needs-escalation', `${failures} failed attempts`));
+    } else if (!pr.armed) {
       reports.set(pr.number, await unarmedReport(repo, pr, opts, memory, now));
-      continue;
+    } else if (memory.escalated.has(headKey(pr))) {
+      reports.set(
+        pr.number,
+        listedReport(pr, 'needs-escalation', 'refresh escalated on this head'),
+      );
+    } else {
+      const full = await readSweepPr(repo, pr, memory.cache, opts);
+      // The gate needs only the snapshot, so a later compare failure can't mask it.
+      if (full !== null && needsRereview(full, opts.policy)) {
+        const reason = 'the armed change no longer matches the reviewed one: re-review and re-arm';
+        reports.set(pr.number, report(full, 'needs-review', reason));
+        continue;
+      }
+      const read = full === null ? null : await readArmed(repo, full, opts, now);
+      if (read === null) {
+        countFailure(memory, pr);
+        holdRefreshes = true;
+        reports.set(pr.number, listedReport(pr, 'retrying', 'could not read the PR'));
+      } else armed.push(read);
     }
-    const full = await readSweepPr(repo, pr, memory.cache, opts);
-    const read = full === null ? null : await readArmed(repo, full, opts, now);
-    if (full === null || read === null) {
-      holdRefreshes = true;
-      reports.set(pr.number, retrying(pr, 'could not read the PR'));
-    } else if (needsRereview(full, opts.policy)) {
-      const reason = 'the armed change no longer matches the reviewed one: re-review and re-arm';
-      reports.set(pr.number, report(full, 'needs-review', reason));
-    } else if (memory.escalated.has(escalationKey(full))) {
-      reports.set(pr.number, report(full, 'needs-escalation', 'refresh escalated on this head'));
-    } else armed.push(read);
   }
 
   const byNumber = new Map(armed.map((a) => [a.pr.number, a]));
@@ -138,7 +163,8 @@ export async function sweepPass(
     sleep: opts.sleep,
     now: opts.now,
     holdRefreshes,
-    onEscalated: (pr: SweepPr) => memory.escalated.add(escalationKey(pr)),
+    onEscalated: (pr: SweepPr) => memory.escalated.add(headKey(pr)),
+    onFailed: (pr: SweepPr) => countFailure(memory, pr),
   };
   for (const lane of lanes) {
     for (const r of await actOnLane(lane, byNumber, repo, ctx)) reports.set(r.number, r);

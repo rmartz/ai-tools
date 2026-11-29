@@ -27,6 +27,8 @@ export interface SweepPr {
   mergeable: boolean | null;
   /** Dependabot's body notice says it is rebasing or recreating the branch now. */
   rebasing: boolean;
+  /** When the PR last changed (ISO): the clock for a rebasing notice that never clears. */
+  updatedAt: string;
   /** Files the PR changes. */
   paths: string[];
   ci: CiState;
@@ -36,6 +38,8 @@ export interface SweepPr {
   failedChecks: FailedCheck[];
   /** When the last check-run on the head finished (ISO), or `''` when none has. */
   ciSettledAt: string;
+  /** When the newest still-running check-run started (ISO), or `''` when none runs. */
+  ciStartedAt: string;
   /** When the head commit was committed (ISO), or `''` when unknown. */
   headCommittedAt: string;
 }
@@ -46,6 +50,7 @@ export interface CheckRun {
   name: string;
   status: string;
   conclusion: string | null;
+  started_at?: string | null;
   completed_at?: string | null;
   output?: { summary: string | null } | null;
 }
@@ -53,13 +58,14 @@ export interface CheckRun {
 /** What the open-PR list alone says about a PR: enough to park or skip it. */
 export type ListedPr = Pick<
   SweepPr,
-  'number' | 'title' | 'headSha' | 'baseRef' | 'labels' | 'armed' | 'rebasing'
+  'number' | 'title' | 'headSha' | 'baseRef' | 'labels' | 'armed' | 'rebasing' | 'updatedAt'
 >;
 
 interface RawPull {
   number: number;
   title: string;
   body: string | null;
+  updated_at: string;
   user: { login: string } | null;
   head: { sha: string };
   base: { ref: string };
@@ -132,6 +138,7 @@ export async function listOpenDependabotPrs(
       labels: p.labels.map((l) => l.name),
       armed: p.auto_merge !== null && p.auto_merge !== undefined,
       rebasing: REBASING_NOTICE.test(p.body ?? ''),
+      updatedAt: p.updated_at,
     }))
     .sort((a, b) => a.number - b.number);
 }
@@ -140,7 +147,10 @@ async function readCi(
   repo: string,
   sha: string,
   call: GhCallOptions,
-): Promise<Pick<SweepPr, 'ci' | 'checkNames' | 'failedChecks' | 'ciSettledAt'> | null> {
+): Promise<Pick<
+  SweepPr,
+  'ci' | 'checkNames' | 'failedChecks' | 'ciSettledAt' | 'ciStartedAt'
+> | null> {
   const raw = await readJson<{ check_runs: CheckRun[] }>(
     `repos/${repo}/commits/${sha}/check-runs?per_page=100`,
     false,
@@ -155,6 +165,10 @@ async function readCi(
   const runs = latestRuns(raw.check_runs);
   const statusState = status.statuses.length > 0 ? status.state : null;
   const completions = runs.flatMap((r) => (r.completed_at ? [r.completed_at] : [])).sort();
+  const starts = runs
+    .filter((r) => r.status !== 'completed')
+    .flatMap((r) => (r.started_at ? [r.started_at] : []))
+    .sort();
   return {
     ci: aggregateCi(runs, statusState),
     checkNames: runs.map((r) => r.name),
@@ -162,6 +176,7 @@ async function readCi(
       .filter(isFailedRun)
       .map((r) => ({ name: r.name, summary: r.output?.summary ?? '' })),
     ciSettledAt: completions.at(-1) ?? '',
+    ciStartedAt: starts.at(-1) ?? '',
   };
 }
 

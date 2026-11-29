@@ -39,6 +39,7 @@ const makePull = (number: number, over: Record<string, unknown> = {}) => ({
   base: { ref: 'main' },
   labels: [],
   auto_merge: { merge_method: 'squash' },
+  updated_at: '2026-11-29T11:55:00Z',
   mergeable: true,
   ...over,
 });
@@ -174,14 +175,45 @@ describe('sweepPass: statuses', () => {
 
   it('retries a PR whose read failed', async () => {
     routeRepo([{ pull: makePull(4) }]);
-    const routed = boundedRun.getMockImplementation();
-    boundedRun.mockImplementation(async (cmd: string, args: string[]) =>
-      args.some((a) => a.includes('check-runs')) ? fail : routed?.(cmd, args),
-    );
+    failReadsMatching('check-runs');
     const result = await sweepPass('o/r', passOpts, newSweepMemory());
     expect(result?.prs[0]?.status).toBe('retrying');
   });
+
+  it('hands a PR to the agent after repeated failed reads on one head', async () => {
+    routeRepo([{ pull: makePull(4) }]);
+    failReadsMatching('check-runs');
+    const memory = newSweepMemory();
+    for (let i = 0; i < 3; i++) await sweepPass('o/r', passOpts, memory);
+    const result = await sweepPass('o/r', passOpts, memory);
+    expect(result?.prs[0]?.status).toBe('needs-escalation');
+  });
+
+  it('reports a failed re-review gate even when the compare read fails', async () => {
+    const checkRuns: CheckRun[] = [
+      {
+        id: 1,
+        name: 'policy',
+        status: 'completed',
+        conclusion: 'failure',
+        output: { summary: '- ❌ **auto-merge**: changed' },
+      },
+    ];
+    routeRepo([{ pull: makePull(4), checkRuns }]);
+    failReadsMatching('compare/');
+    expect((await sweepPass('o/r', passOpts, newSweepMemory()))?.prs[0]?.status).toBe(
+      'needs-review',
+    );
+  });
 });
+
+/** Fail every `gh` call whose argv mentions `fragment`, routing the rest as before. */
+function failReadsMatching(fragment: string): void {
+  const routed = boundedRun.getMockImplementation();
+  boundedRun.mockImplementation(async (cmd: string, args: string[]) =>
+    args.some((a) => a.includes(fragment)) ? fail : routed?.(cmd, args),
+  );
+}
 
 describe('sweepDependabot: loop', () => {
   const loopOpts = { ...passOpts, intervalMs: 60_000, timeoutMs: 600_000, wait: async () => {} };

@@ -108,14 +108,20 @@ export function staleness(pr: SweepPr, policy: SweepPolicy, behindBy: number): S
 const elapsed = (since: string, now: Date) => now.getTime() - Date.parse(since);
 
 /**
- * A current, armed PR that has stopped moving: green yet unmerged well after
- * CI settled (something else holds the merge), or CI pending far longer than
- * any run should take (a hold, or a run that never started). Judged from the
- * head's own timestamps, so it needs no memory of earlier passes.
+ * An armed PR that has stopped moving, judged from GitHub's own timestamps so
+ * it needs no memory of earlier passes:
+ * - a rebasing notice that hasn't cleared within the stall limit of the PR's
+ *   last update (Dependabot edits the body when it starts);
+ * - CI still pending that long after the newest running check started (a hold,
+ *   or a run that never got going), timed from the head commit when no run has;
+ * - green yet unmerged well after CI settled (something else holds the merge).
  */
 export function isStuck(pr: SweepPr, policy: SweepPolicy, now: Date): boolean {
-  if (pr.rebasing || pr.ci === 'failing') return false;
-  if (pr.ci === 'pending') return elapsed(pr.headCommittedAt, now) >= policy.ciStallMs;
+  if (pr.rebasing) return elapsed(pr.updatedAt, now) >= policy.ciStallMs;
+  if (pr.ci === 'failing') return false;
+  if (pr.ci === 'pending') {
+    return elapsed(pr.ciStartedAt || pr.headCommittedAt, now) >= policy.ciStallMs;
+  }
   return elapsed(pr.ciSettledAt || pr.headCommittedAt, now) >= policy.notMergingAfterMs;
 }
 
@@ -125,9 +131,9 @@ export function isStuck(pr: SweepPr, policy: SweepPolicy, now: Date): boolean {
  * can move. A red or stuck PR leads only when nothing better is in the lane.
  */
 export function leaderRank(pr: SweepPr, stale: Staleness, stuck: boolean): number {
-  if (pr.rebasing) return 0;
-  if (stuck) return 4;
+  if (pr.rebasing) return stuck ? 4 : 0;
   if (stale !== null) return 2;
+  if (stuck) return 4;
   return pr.ci === 'failing' ? 3 : 1;
 }
 
@@ -144,7 +150,7 @@ export function classifyUnarmed(
 
 /** An armed PR that is current: its CI and the stuck timer decide. */
 export function classifyCurrent(pr: SweepPr, stuck: boolean): SweepStatus {
-  if (pr.rebasing) return 'refreshing';
+  if (pr.rebasing) return stuck ? 'needs-escalation' : 'refreshing';
   if (pr.ci === 'failing') return 'needs-fix';
   if (stuck) return 'not-merging';
   return pr.ci === 'pending' ? 'waiting-ci' : 'awaiting-merge';

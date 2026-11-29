@@ -82,9 +82,12 @@ stale, then red, then stuck. The first member holds the lead:
 
 - A current or rebasing leader makes every stale member wait.
 - A stale leader goes through `refreshPr`.
-- When that refresh escalates, the lead passes to the next member in the same pass,
-  so one stuck PR never holds a whole lane. The escalated head is skipped for the
-  rest of the run.
+- When that refresh escalates, or a rebasing notice never clears, the lead passes to
+  the next member in the same pass, so one stuck PR never holds a whole lane.
+
+Within one run, an escalated head is reported without another `refreshPr`, and a
+head that fails to read or refresh 3 times goes to `needs-escalation`. Both
+shortcuts are keyed by PR and SHA, so they clear when the head moves.
 
 Statuses (the **active** ones keep the loop running):
 
@@ -95,7 +98,7 @@ Statuses (the **active** ones keep the loop running):
 | `needs-review`         | Unarmed past the grace window, or armed with the re-review gate failing.     |
 | `refreshing`\*         | A rebase was requested or is running.                                        |
 | `retrying`\*           | A read or a `refreshPr` call failed; the next pass retries it.               |
-| `needs-escalation`     | `refreshPr` escalated (Dependabot won't rebase it).                          |
+| `needs-escalation`     | `refreshPr` escalated, a rebasing notice never cleared, or 3 failures.       |
 | `needs-fix`            | Current, with red CI.                                                        |
 | `waiting-ci`\*         | Current, with CI running.                                                    |
 | `awaiting-merge`\*     | Current and green; native auto-merge should land it.                         |
@@ -134,19 +137,26 @@ needs a review.
 
 ### Stateless timers
 
-Every decision comes from GitHub state, never from memory of earlier passes. A
-fresh process (`--once`) therefore decides the same way as a long-running loop.
+Every timer is judged from GitHub's own timestamps, never from memory of earlier
+passes. A fresh process (`--once`) therefore reaches the same statuses as a
+long-running loop. It only repeats the refresh calls the in-run shortcuts above save.
 
 - **Automation grace** (default 600 s): an unarmed PR whose head commit is younger
   than this is `automation-pending`. The head commit's age stands in for "has
   automation run on this head", which can't be read: `pull_request_target`
   workflow runs record the base SHA, and the arming automation posts no check-run.
+  Unarmed PRs aren't read for CI, so `needs-review` may also mean red CI or a
+  conflict made automation decline.
 - **Not merging** (default 300 s): a current, green PR still open this long after
   its last check-run completed is stuck. With no checks, the timer starts at the
   head commit.
-- **CI stall** (default 3600 s): a current PR whose CI is still pending this long
-  after its head was pushed is stuck. This covers a run that never started and a
-  required check held for a human sign-off.
+- **CI stall** (default 3600 s) has two uses:
+  - A current PR whose CI is still pending this long after the newest running check
+    started is stuck. This covers a required check held for a human sign-off. With
+    no started run, the timer starts at the head commit, which covers a run that
+    never started.
+  - A rebasing notice that hasn't cleared this long after the PR's last update is
+    stuck too, because Dependabot edits the body when the rebase starts.
 
 Check-runs are reduced to the newest run of each name first, so a superseded or
 re-run check doesn't read as a failure. Only the first 100 check-runs on a head are

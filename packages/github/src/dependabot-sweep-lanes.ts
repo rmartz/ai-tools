@@ -38,6 +38,8 @@ export interface LaneContext extends GhCallOptions {
   holdRefreshes: boolean;
   /** Called with each PR whose refresh escalated, so later passes skip it. */
   onEscalated: (pr: SweepPr) => void;
+  /** Called with each PR whose refresh call failed, so repeated failures can be capped. */
+  onFailed: (pr: SweepPr) => void;
 }
 
 const REFRESH_STATUS: Record<PrRefreshResult['outcome'], SweepStatus> = {
@@ -75,6 +77,7 @@ async function refreshLeader(armed: ArmedPr, repo: string, ctx: LaneContext) {
   // A lagging stale label on a branch that is in fact current: judge it as current.
   if (result.outcome === 'already-current') return currentReport(armed);
   if (result.outcome === 'escalate') ctx.onEscalated(pr);
+  if (result.outcome === 'failed') ctx.onFailed(pr);
   return report(
     pr,
     REFRESH_STATUS[result.outcome],
@@ -97,13 +100,16 @@ export async function actOnLane(
   const reports: SweepPrReport[] = [];
   let leader: number | undefined;
   for (const armed of ranked) {
-    const { pr, stale } = armed;
-    if (stale === null) {
-      leader ??= pr.number;
-      reports.push(currentReport(armed));
+    const { pr, stale, stuck } = armed;
+    if (pr.rebasing && stuck) {
+      // A notice that never cleared: report it, and let the lane move on without it.
+      reports.push(report(pr, 'needs-escalation', "Dependabot's rebasing notice never cleared"));
     } else if (pr.rebasing) {
       leader ??= pr.number;
-      reports.push(report(pr, 'refreshing', `stale (${stale}); Dependabot is rebasing it`));
+      reports.push(report(pr, 'refreshing', 'Dependabot is rebasing it'));
+    } else if (stale === null) {
+      leader ??= pr.number;
+      reports.push(currentReport(armed));
     } else if (leader !== undefined) {
       reports.push({
         ...report(pr, 'awaiting-lane', `stale (${stale}); waits on #${leader}`),

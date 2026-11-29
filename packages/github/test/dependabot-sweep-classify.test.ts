@@ -39,6 +39,8 @@ const makeSweepPr = (over: Partial<SweepPr> = {}): SweepPr => ({
   checkNames: [],
   failedChecks: [],
   ciSettledAt: '2026-11-29T11:59:00Z',
+  ciStartedAt: '',
+  updatedAt: '2026-11-29T11:55:00Z',
   headCommittedAt: '2026-11-29T11:50:00Z',
   ...over,
 });
@@ -136,6 +138,24 @@ describe('isStuck', () => {
   it('does not flag CI pending within the stall limit', () => {
     expect(isStuck(makeSweepPr({ ci: 'pending' }), makePolicy(), NOW)).toBe(false);
   });
+
+  it('times pending CI from when the run started, not the old head', () => {
+    const pr = makeSweepPr({
+      ci: 'pending',
+      ciStartedAt: '2026-11-29T11:58:00Z',
+      headCommittedAt: '2026-11-29T08:00:00Z',
+    });
+    expect(isStuck(pr, makePolicy(), NOW)).toBe(false);
+  });
+
+  it('flags a rebasing notice left long past the stall limit', () => {
+    const pr = makeSweepPr({ rebasing: true, updatedAt: '2026-11-29T10:00:00Z' });
+    expect(isStuck(pr, makePolicy(), NOW)).toBe(true);
+  });
+
+  it('does not flag a rebase that started recently', () => {
+    expect(isStuck(makeSweepPr({ rebasing: true }), makePolicy(), NOW)).toBe(false);
+  });
 });
 
 describe('leaderRank', () => {
@@ -152,6 +172,17 @@ describe('leaderRank', () => {
   it('ranks a stuck PR last', () => {
     const stuck = leaderRank(makeSweepPr(), null, true);
     expect(stuck).toBeGreaterThan(leaderRank(makeSweepPr({ ci: 'failing' }), null, false));
+  });
+
+  it('ranks a stale PR as refreshable even when its timer ran out', () => {
+    expect(leaderRank(makeSweepPr(), 'behind', true)).toBe(
+      leaderRank(makeSweepPr(), 'behind', false),
+    );
+  });
+
+  it('ranks a stuck rebase last', () => {
+    const stuckRebase = leaderRank(makeSweepPr({ rebasing: true }), 'behind', true);
+    expect(stuckRebase).toBeGreaterThan(leaderRank(makeSweepPr(), 'behind', false));
   });
 });
 

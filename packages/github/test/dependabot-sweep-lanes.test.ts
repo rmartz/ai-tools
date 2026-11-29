@@ -22,6 +22,8 @@ const makeSweepPr = (number: number, over: Partial<SweepPr> = {}): SweepPr => ({
   checkNames: [],
   failedChecks: [],
   ciSettledAt: '2026-11-29T11:59:00Z',
+  ciStartedAt: '',
+  updatedAt: '2026-11-29T11:55:00Z',
   headCommittedAt: '2026-11-29T11:50:00Z',
   ...over,
 });
@@ -36,6 +38,7 @@ const makeArmed = (number: number, over: Partial<ArmedPr> = {}): ArmedPr => ({
 const makeContext = (over: Partial<LaneContext> = {}): LaneContext => ({
   holdRefreshes: false,
   onEscalated: () => {},
+  onFailed: () => {},
   ...over,
 });
 
@@ -77,10 +80,30 @@ describe('actOnLane', () => {
     expect(leader?.status).toBe('retrying');
   });
 
+  it('counts a failed refresh so repeated failures can be capped', async () => {
+    outcomes({ 4: 'failed' });
+    const onFailed = vi.fn();
+    await run([makeArmed(4)], makeContext({ onFailed }));
+    expect(onFailed).toHaveBeenCalledOnce();
+  });
+
   it('judges an already-current refresh by CI instead of waiting forever', async () => {
     outcomes({ 4: 'already-current' });
     const [leader] = await run([makeArmed(4, { stale: 'label' })]);
     expect(leader?.status).toBe('awaiting-merge');
+  });
+
+  it('reports a held already-current PR as not merging', async () => {
+    outcomes({ 4: 'already-current' });
+    const [leader] = await run([makeArmed(4, { stale: 'label', stuck: true })]);
+    expect(leader?.status).toBe('not-merging');
+  });
+
+  it('escalates a rebasing notice that never cleared and refreshes past it', async () => {
+    outcomes({});
+    const stuckRebase = makeArmed(4, { pr: makeSweepPr(4, { rebasing: true }), stuck: true });
+    await run([stuckRebase, makeArmed(9)]);
+    expect(refreshPr.mock.calls.map(([, pr]) => pr)).toEqual([9]);
   });
 
   it('refreshes nothing while a read in the pass failed', async () => {

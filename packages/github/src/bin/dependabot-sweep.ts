@@ -55,7 +55,11 @@ function parse(argv: string[]): Args {
   };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
-    const value = () => argv[++i] ?? usage();
+    // A missing value, or the next flag in its place (`--repo --once`), is a usage error.
+    const value = () => {
+      const v = argv[++i];
+      return v === undefined || v.startsWith('--') ? usage() : v;
+    };
     if (a === '--repo') args.repo = value();
     else if (a === '--once') args.once = true;
     else if (a === '--json') args.json = true;
