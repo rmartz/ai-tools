@@ -22,6 +22,7 @@ export default defineConfig({
     'src/bin/pr-refresh.ts',
     'src/bin/wait-for-dependabot.ts',
     'src/bin/wait-for-merge-safety.ts',
+    'src/bin/dependabot-sweep.ts',
   ],
   format: ['esm'],
   dts: { entry: 'src/index.ts' },

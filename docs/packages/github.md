@@ -271,6 +271,52 @@ previousHead? })` — polls until the verdict is final. Outcome is one of the ab
   `failed` verdict) reads as "update not landed yet" instead of `blocked`. A
   `passed` verdict there still counts: the update had nothing to do. Clock, sleeper and reader are injectable.
 
+### Dependabot sweep (`conflict-lanes.ts`, `dependabot-sweep*.ts`)
+
+Drives a repo's open Dependabot PRs as far as automation can take them, so the
+agent is left only with the PRs that need judgment. The sweep **never arms,
+approves, reviews or merges**. Arming belongs to the repo's automation (in this
+fleet, bot-automerge arms patch/minor bumps and re-arms them after a rebase), and
+everything else belongs to the agent.
+
+- `buildConflictLanes(prs)` / `pickLeader(lane, rank)` are pure. A **conflict
+  lane** is a connected group of PRs linked by shared changed files. PRs in
+  different lanes merge in either order. PRs in one lane can't both stay current,
+  so only the lane's leader is refreshed.
+- `sweepPass(repo, opts, memory)` handles one pass. It reads every open Dependabot
+  PR. A PR counts as armed when GitHub's native `auto_merge` is set, never by label.
+  Armed, unparked PRs are grouped into lanes. Each stale lane leader goes through
+  `refreshPr`, and every PR gets a status:
+  - `parked`: has a park label.
+  - `automation-pending`: unarmed, and its head is still inside the automation
+    grace window.
+  - `needs-review`: unarmed past the grace window. The reason notes when a new
+    head disarmed a PR seen armed earlier in the run.
+  - `refreshing`: a rebase was requested or is running.
+  - `needs-escalation`: `refreshPr` escalated or failed.
+  - `needs-fix`: current, with red CI.
+  - `waiting-ci`: current, with CI still running.
+  - `awaiting-merge`: current and green.
+  - `not-merging`: green but unmerged past `notMergingAfterMs`.
+  - `awaiting-lane`: a stale follower waiting on its leader.
+  - `closed`, `unreadable`.
+
+  Leaders are ranked in this order: rebasing, current, stale, red, stuck.
+
+- Staleness: a merge conflict, any `staleLabels` label, or `behind_by > 0` from the
+  compare API. When the `staleCheck` check-run is present on the head, the labels
+  alone decide, so a merge-safety repo doesn't rebase PRs whose verdict says they
+  can wait. Every label and check name comes from the caller. The package
+  hard-codes none.
+- The grace window exists because `pull_request_target` workflow runs record the
+  base SHA, so "has automation run on this head" can't be read. The head commit's
+  age stands in for it.
+- `sweepDependabot(repo, opts)` loops `sweepPass` every `intervalMs` until no PR
+  has an active status (`automation-pending`, `refreshing`, `waiting-ci`,
+  `awaiting-merge`) or `timeoutMs` runs out. `once` runs a single pass. The result
+  has the last pass's PRs, the PRs that merged or closed during the run (`left`),
+  `passes`, `settled` and `timedOut`.
+
 ### Discussions (`discussions.ts`)
 
 The GraphQL Discussions client (no REST / `gh` equivalent) behind the `discuss` / `discuss-curate` skills.
@@ -329,7 +375,13 @@ prints the outcome and reason, exits 0 for a settled outcome, 1 for `failed`, 3 
 `ai-wait-for-merge-safety [--repo <owner/repo>] [--interval <s>] [--timeout <s>]
 [--no-verdict-grace <s>] [--previous-head <sha>] [--json] <pr>` (exit 0 passed ·
 1 timeout · 2 read failure/usage · 3 failed · 4 blocked — `Update required`, update
-the branch · 5 no verdict on the head · 6 merged · 7 closed unmerged).
+the branch · 5 no verdict on the head · 6 merged · 7 closed unmerged),
+`ai-dependabot-sweep [--repo <owner/repo>] [--once] [--json] [--park-label <l>]…
+[--stale-label <l>]… [--stale-check <check-run>] [--automation-grace <s>]
+[--not-merging-after <s>] [--interval <s>] [--timeout <s>]` (sweep the repo's
+Dependabot PRs until only agent work is left; defaults: grace 600 s, not-merging
+300 s, interval 60 s, timeout 1800 s; exit 0 settled · 1 read failure · 2 usage ·
+3 still in motion — timed out, or `--once` with work in flight).
 
 `ai-origin-stamp` is the odd one out — not an interactive command but a
 `PostToolUse` **hook** entrypoint. It reads the hook payload as JSON on stdin,
