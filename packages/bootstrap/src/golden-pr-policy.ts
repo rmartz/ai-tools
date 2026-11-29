@@ -39,8 +39,11 @@
 // entry. A CI check, not an auto-merger, so its golden entry has `gateChecks: []`.
 //
 // It also fires on `auto_merge_enabled` / `auto_merge_disabled` so pr-policy's
-// `auto-merge` guard (pr-policy v3.3.0) can post the marker comment recording the
-// armed head; `statuses: write` lets the guard trust its own markers.
+// `auto-merge` guard (added in @rmartz/pr-policy 3.3.0) can post the marker comment
+// recording the armed head; `statuses: write` lets the guard trust its own markers.
+// The triggers are forward-compatible: the guard takes effect once the pinned Action
+// bundles pr-policy >= 3.3.0 (Dependabot moves the pin); until then an arm/disarm
+// event only re-runs the existing checks.
 export const PR_POLICY = `name: pr-policy
 
 # Runs the @rmartz/pr-policy read-only PR content checks via

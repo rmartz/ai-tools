@@ -182,7 +182,10 @@ file**, not a block spliced into user content.
     replaces the inline `pr-title-lint.yml` (context `Validate PR title`), which the
     fleet has retired. The trigger is `pull_request_target` (nothing checks out or
     runs PR code; the Action reads through the API), so fork and Dependabot PRs still
-    get a write token; the Action owns the `CI approval needed` label. The job is
+    get a write token; the Action owns the `CI approval needed` label. It also fires
+    on `auto_merge_enabled` / `auto_merge_disabled`, so pr-policy's `auto-merge`
+    guard (`@rmartz/pr-policy` 3.3.0+, effective once the pinned Action bundles it)
+    can record the head auto-merge was armed on. The job is
     named `pr-policy (evaluate)` so it never posts a second, always-green `pr-policy`
     entry. A CI check, not an auto-merger, so `gateChecks: []`.
 
