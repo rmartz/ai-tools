@@ -35,8 +35,17 @@ describe('pr-policy — a thin, SHA-pinned consumer of rmartz/pr-policy-action',
 
   it('runs on pull_request_target, including label and title edits', () => {
     expect(content).toContain('pull_request_target:');
-    expect(content).toContain('types: [opened, synchronize, reopened, edited, labeled, unlabeled]');
+    for (const type of ['opened', 'synchronize', 'reopened', 'edited', 'labeled', 'unlabeled']) {
+      expect(content).toMatch(new RegExp(`^\\s+${type},$`, 'm'));
+    }
     expect(content).not.toMatch(/^\s+pull_request:/m);
+  });
+
+  // pr-policy's `auto-merge` guard records the head auto-merge was armed on; it
+  // only sees arming and disarming if the caller fires on those events.
+  it('fires on auto_merge_enabled and auto_merge_disabled', () => {
+    expect(content).toMatch(/^\s+auto_merge_enabled,$/m);
+    expect(content).toMatch(/^\s+auto_merge_disabled,$/m);
   });
 
   it('never checks out the PR (pull_request_target runs with a write token)', () => {

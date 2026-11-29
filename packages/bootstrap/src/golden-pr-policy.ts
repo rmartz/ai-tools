@@ -37,6 +37,10 @@
 // (the lowercase shared-product half of the check-name convention at REPO_HYGIENE in
 // `golden-workflows.ts`), and a same-named job would add a second, always-green
 // entry. A CI check, not an auto-merger, so its golden entry has `gateChecks: []`.
+//
+// It also fires on `auto_merge_enabled` / `auto_merge_disabled` so pr-policy's
+// `auto-merge` guard (pr-policy v3.3.0) can post the marker comment recording the
+// armed head; `statuses: write` lets the guard trust its own markers.
 export const PR_POLICY = `name: pr-policy
 
 # Runs the @rmartz/pr-policy read-only PR content checks via
@@ -52,14 +56,27 @@ export const PR_POLICY = `name: pr-policy
 # pull_request_target is safe here only because nothing checks out or runs the
 # PR's code; the Action reads everything through the API. It is needed so fork
 # and Dependabot PRs still get a write token for the check-run, status, and label.
+#
+# auto_merge_enabled / auto_merge_disabled let pr-policy's \`auto-merge\` check
+# record which head auto-merge was armed on (rmartz/pr-policy#139).
 
 on:
   pull_request_target:
-    types: [opened, synchronize, reopened, edited, labeled, unlabeled]
+    types:
+      [
+        opened,
+        synchronize,
+        reopened,
+        edited,
+        labeled,
+        unlabeled,
+        auto_merge_enabled,
+        auto_merge_disabled,
+      ]
 
 permissions:
   checks: write # post the pr-policy check-run
-  pull-requests: write # write the labels pr-policy owns (CI approval needed)
+  pull-requests: write # write the labels pr-policy owns (CI approval needed) and the auto-merge marker comment
   contents: read # read changed files at the merge base and head
   statuses: write # post the pr-policy commit status and one per policy check (pr-policy / <check>)
 
