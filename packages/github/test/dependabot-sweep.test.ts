@@ -37,7 +37,12 @@ interface Fixture {
   pull: ReturnType<typeof makePull>;
   files: string[];
   behindBy: number;
-  checkRuns?: { name: string; status: string; conclusion: string | null }[];
+  checkRuns?: {
+    name: string;
+    status: string;
+    conclusion: string | null;
+    output?: { summary: string };
+  }[];
 }
 
 /**
@@ -85,6 +90,7 @@ const passOpts = {
     staleLabels: [],
     staleCheck: null,
     automationGraceMs: 600_000,
+    rereviewGate: { check: 'policy', pattern: /\*\*auto-merge\*\*/ },
   },
   notMergingAfterMs: 300_000,
   now: () => NOW,
@@ -171,6 +177,20 @@ describe('sweepPass: PRs the sweep leaves alone', () => {
     routeRepo([{ pull: makePull(4), files: ['a'], behindBy: 0, checkRuns }]);
     const result = await sweepPass('o/r', passOpts, newSweepMemory());
     expect(result?.prs[0]?.status).toBe('needs-fix');
+  });
+
+  it('sends an armed PR whose re-review gate failed back for review', async () => {
+    const checkRuns = [
+      {
+        name: 'policy',
+        status: 'completed',
+        conclusion: 'failure',
+        output: { summary: '- ❌ **auto-merge**: the head changed since arming' },
+      },
+    ];
+    routeRepo([{ pull: makePull(4), files: ['a'], behindBy: 0, checkRuns }]);
+    const result = await sweepPass('o/r', passOpts, newSweepMemory());
+    expect(result?.prs[0]?.status).toBe('needs-review');
   });
 });
 

@@ -20,6 +20,12 @@ export interface SweepPolicy {
   staleCheck: string | null;
   /** How long an unarmed PR's head may wait for automation to arm it. */
   automationGraceMs: number;
+  /**
+   * A failed check-run whose output summary matches `pattern` means the armed
+   * change is no longer the one that was reviewed: the PR goes back to the agent
+   * for re-review and re-arming instead of a fix. `null` disables the test.
+   */
+  rereviewGate: { check: string; pattern: RegExp } | null;
 }
 
 export const SWEEP_STATUSES = [
@@ -105,9 +111,19 @@ export function classifyUnarmed(pr: SweepPr, policy: SweepPolicy, now: Date): Sw
     : 'needs-review';
 }
 
+/** The re-review gate failed on the head: the armed change needs the agent again. */
+export function needsRereview(pr: SweepPr, policy: SweepPolicy): boolean {
+  const gate = policy.rereviewGate;
+  return (
+    gate !== null &&
+    pr.failedChecks.some((c) => c.name === gate.check && gate.pattern.test(c.summary))
+  );
+}
+
 /** An armed PR that is current: its CI decides. */
-export function classifyCurrent(pr: SweepPr, stuck: boolean): SweepStatus {
+export function classifyCurrent(pr: SweepPr, stuck: boolean, policy: SweepPolicy): SweepStatus {
   if (pr.rebasing) return 'refreshing';
+  if (needsRereview(pr, policy)) return 'needs-review';
   if (pr.ci === 'failing') return 'needs-fix';
   if (pr.ci === 'pending') return 'waiting-ci';
   return stuck ? 'not-merging' : 'awaiting-merge';

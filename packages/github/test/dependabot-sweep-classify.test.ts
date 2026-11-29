@@ -4,6 +4,7 @@ import {
   classifyUnarmed,
   isParked,
   leaderRank,
+  needsRereview,
   staleness,
   stalenessWithoutCompare,
   type SweepPolicy,
@@ -15,6 +16,7 @@ const makePolicy = (over: Partial<SweepPolicy> = {}): SweepPolicy => ({
   staleLabels: [],
   staleCheck: null,
   automationGraceMs: 600_000,
+  rereviewGate: null,
   ...over,
 });
 
@@ -30,6 +32,7 @@ const makeSweepPr = (over: Partial<SweepPr> = {}): SweepPr => ({
   paths: ['package.json'],
   ci: 'passing',
   checkNames: [],
+  failedChecks: [],
   headCommittedAt: '2026-11-29T11:00:00Z',
   ...over,
 });
@@ -120,19 +123,40 @@ describe('classifyUnarmed', () => {
 
 describe('classifyCurrent', () => {
   it('reports red CI as needing a fix', () => {
-    expect(classifyCurrent(makeSweepPr({ ci: 'failing' }), false)).toBe('needs-fix');
+    expect(classifyCurrent(makeSweepPr({ ci: 'failing' }), false, makePolicy())).toBe('needs-fix');
   });
 
   it('reports running CI as waiting', () => {
-    expect(classifyCurrent(makeSweepPr({ ci: 'pending' }), false)).toBe('waiting-ci');
+    expect(classifyCurrent(makeSweepPr({ ci: 'pending' }), false, makePolicy())).toBe('waiting-ci');
   });
 
   it('reports a green PR as awaiting merge', () => {
-    expect(classifyCurrent(makeSweepPr(), false)).toBe('awaiting-merge');
+    expect(classifyCurrent(makeSweepPr(), false, makePolicy())).toBe('awaiting-merge');
   });
 
   it('reports a green PR that has sat too long as not merging', () => {
-    expect(classifyCurrent(makeSweepPr(), true)).toBe('not-merging');
+    expect(classifyCurrent(makeSweepPr(), true, makePolicy())).toBe('not-merging');
+  });
+});
+
+describe('needsRereview', () => {
+  const gated = makePolicy({ rereviewGate: { check: 'policy', pattern: /\*\*auto-merge\*\*/ } });
+  const failedPolicy = (summary: string) =>
+    makeSweepPr({ ci: 'failing', failedChecks: [{ name: 'policy', summary }] });
+
+  it('sends a PR whose gate finding failed back for review', () => {
+    const pr = failedPolicy('- ❌ **auto-merge**: head changed');
+    expect(classifyCurrent(pr, false, gated)).toBe('needs-review');
+  });
+
+  it('leaves another finding on the gate check as a fix', () => {
+    expect(needsRereview(failedPolicy('- ❌ **title**: bad title'), gated)).toBe(false);
+  });
+
+  it('ignores the gate when the policy has none', () => {
+    expect(needsRereview(failedPolicy('- ❌ **auto-merge**: head changed'), makePolicy())).toBe(
+      false,
+    );
   });
 });
 

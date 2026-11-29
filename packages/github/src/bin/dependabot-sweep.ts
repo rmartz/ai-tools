@@ -7,7 +7,7 @@ import { resolveRepoTarget } from '../gh-call.js';
 
 const USAGE = `usage: ai-dependabot-sweep [--repo <owner/repo>] [--once] [--json]
   [--park-label <name>]... [--stale-label <name>]... [--stale-check <check-run>]
-  [--automation-grace <s>] [--not-merging-after <s>] [--interval <s>] [--timeout <s>]`;
+  [--rereview-check <check-run> --rereview-pattern <regex>] [--automation-grace <s>] [--not-merging-after <s>] [--interval <s>] [--timeout <s>]`;
 
 interface Args {
   repo?: string;
@@ -16,6 +16,8 @@ interface Args {
   parkLabels: string[];
   staleLabels: string[];
   staleCheck: string | null;
+  rereviewCheck: string | null;
+  rereviewPattern: string | null;
   automationGraceS: number;
   notMergingAfterS: number;
   intervalS: number;
@@ -39,6 +41,8 @@ function parse(argv: string[]): Args {
     parkLabels: [],
     staleLabels: [],
     staleCheck: null,
+    rereviewCheck: null,
+    rereviewPattern: null,
     automationGraceS: 600,
     notMergingAfterS: 300,
     intervalS: 60,
@@ -53,13 +57,26 @@ function parse(argv: string[]): Args {
     else if (a === '--park-label') args.parkLabels.push(value());
     else if (a === '--stale-label') args.staleLabels.push(value());
     else if (a === '--stale-check') args.staleCheck = value();
+    else if (a === '--rereview-check') args.rereviewCheck = value();
+    else if (a === '--rereview-pattern') args.rereviewPattern = value();
     else if (a === '--automation-grace') args.automationGraceS = seconds(value());
     else if (a === '--not-merging-after') args.notMergingAfterS = seconds(value());
     else if (a === '--interval') args.intervalS = seconds(value());
     else if (a === '--timeout') args.timeoutS = seconds(value());
     else usage();
   }
+  // The gate needs both halves: a check name alone matches nothing useful.
+  if ((args.rereviewCheck === null) !== (args.rereviewPattern === null)) usage();
   return args;
+}
+
+function rereviewGate(args: Args): { check: string; pattern: RegExp } | null {
+  if (args.rereviewCheck === null || args.rereviewPattern === null) return null;
+  try {
+    return { check: args.rereviewCheck, pattern: new RegExp(args.rereviewPattern) };
+  } catch {
+    return usage();
+  }
 }
 
 async function main(): Promise<void> {
@@ -73,6 +90,7 @@ async function main(): Promise<void> {
       parkLabels: args.parkLabels,
       staleLabels: args.staleLabels,
       staleCheck: args.staleCheck,
+      rereviewGate: rereviewGate(args),
       automationGraceMs: args.automationGraceS * 1000,
     },
     notMergingAfterMs: args.notMergingAfterS * 1000,

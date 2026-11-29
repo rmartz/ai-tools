@@ -28,8 +28,15 @@ export interface SweepPr {
   ci: CiState;
   /** Names of every check-run on the head commit. */
   checkNames: string[];
+  /** The failed check-runs on the head commit, with their output summary. */
+  failedChecks: FailedCheck[];
   /** When the head commit was committed (ISO), or `''` when unknown. */
   headCommittedAt: string;
+}
+
+export interface FailedCheck {
+  name: string;
+  summary: string;
 }
 
 interface RawListPull {
@@ -52,7 +59,11 @@ interface RawCheckRun {
   name: string;
   status: string;
   conclusion: string | null;
+  output?: { summary: string | null } | null;
 }
+
+const isFailedRun = (r: RawCheckRun) =>
+  r.status === 'completed' && FAILING_CONCLUSIONS.has(r.conclusion ?? '');
 
 const FAILING_CONCLUSIONS = new Set([
   'failure',
@@ -85,10 +96,8 @@ export async function listOpenDependabotPrs(
  * that case as `pending`, which would otherwise read as CI still running.
  */
 export function aggregateCi(runs: readonly RawCheckRun[], statusState: string | null): CiState {
-  const runFailed = runs.some(
-    (r) => r.status === 'completed' && FAILING_CONCLUSIONS.has(r.conclusion ?? ''),
-  );
-  if (runFailed || statusState === 'failure' || statusState === 'error') return 'failing';
+  if (runs.some(isFailedRun) || statusState === 'failure' || statusState === 'error')
+    return 'failing';
   if (runs.some((r) => r.status !== 'completed') || statusState === 'pending') return 'pending';
   return runs.length === 0 && statusState === null ? 'none' : 'passing';
 }
@@ -99,7 +108,7 @@ async function readCi(
   repo: string,
   sha: string,
   call: GhCallOptions,
-): Promise<{ ci: CiState; checkNames: string[] } | null> {
+): Promise<Pick<SweepPr, 'ci' | 'checkNames' | 'failedChecks'> | null> {
   const runs = await readJson<{ check_runs: RawCheckRun[] }>(
     `repos/${repo}/commits/${sha}/check-runs?per_page=100`,
     false,
@@ -115,6 +124,9 @@ async function readCi(
   return {
     ci: aggregateCi(runs.check_runs, statusState),
     checkNames: runs.check_runs.map((r) => r.name),
+    failedChecks: runs.check_runs
+      .filter(isFailedRun)
+      .map((r) => ({ name: r.name, summary: r.output?.summary ?? '' })),
   };
 }
 
@@ -164,8 +176,7 @@ export async function readSweepPr(
     mergeable: raw.mergeable,
     rebasing: REBASING_NOTICE.test(raw.body ?? ''),
     paths,
-    ci: ci.ci,
-    checkNames: ci.checkNames,
+    ...ci,
     headCommittedAt: await readCommittedAt(repo, sha, call),
   };
 }

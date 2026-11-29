@@ -276,8 +276,8 @@ previousHead? })` — polls until the verdict is final. Outcome is one of the ab
 Drives a repo's open Dependabot PRs as far as automation can take them, so the
 agent is left only with the PRs that need judgment. The sweep **never arms,
 approves, reviews or merges**. Arming belongs to the repo's automation (in this
-fleet, bot-automerge arms patch/minor bumps and re-arms them after a rebase), and
-everything else belongs to the agent.
+fleet, bot-automerge arms patch/minor bumps) or to the agent that approves a
+major. Everything else belongs to the agent too.
 
 - `buildConflictLanes(prs)` / `pickLeader(lane, rank)` are pure. A **conflict
   lane** is a connected group of PRs linked by shared changed files. PRs in
@@ -308,6 +308,14 @@ everything else belongs to the agent.
   alone decide, so a merge-safety repo doesn't rebase PRs whose verdict says they
   can wait. Every label and check name comes from the caller. The package
   hard-codes none.
+- A **re-review gate** (`rereviewGate: { check, pattern }`) sends an armed,
+  current PR back to the agent as `needs-review` instead of `needs-fix`. It fires
+  when the named check-run failed and its output summary matches the pattern. It
+  is for a guard that fails when the armed change is no longer the reviewed one,
+  such as pr-policy's `auto-merge` finding (`--rereview-check pr-policy
+--rereview-pattern '❌ \*\*auto-merge\*\*'`). The sweep never re-arms: GitHub keeps
+  auto-merge on across a rebase, and re-arming after a material change needs a
+  review.
 - The grace window exists because `pull_request_target` workflow runs record the
   base SHA, so "has automation run on this head" can't be read. The head commit's
   age stands in for it.
@@ -377,7 +385,8 @@ prints the outcome and reason, exits 0 for a settled outcome, 1 for `failed`, 3 
 1 timeout · 2 read failure/usage · 3 failed · 4 blocked — `Update required`, update
 the branch · 5 no verdict on the head · 6 merged · 7 closed unmerged),
 `ai-dependabot-sweep [--repo <owner/repo>] [--once] [--json] [--park-label <l>]…
-[--stale-label <l>]… [--stale-check <check-run>] [--automation-grace <s>]
+[--stale-label <l>]… [--stale-check <check-run>] [--rereview-check <check-run>
+--rereview-pattern <regex>] [--automation-grace <s>]
 [--not-merging-after <s>] [--interval <s>] [--timeout <s>]` (sweep the repo's
 Dependabot PRs until only agent work is left; defaults: grace 600 s, not-merging
 300 s, interval 60 s, timeout 1800 s; exit 0 settled · 1 read failure · 2 usage ·

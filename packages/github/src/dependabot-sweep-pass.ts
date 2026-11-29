@@ -135,8 +135,12 @@ async function actOnArmed(
 ): Promise<SweepPrReport> {
   const { pr, stale, stuck } = armed;
   if (stale === null) {
-    const status = classifyCurrent(pr, stuck);
-    return report(pr, status, `current; CI ${pr.ci}${pr.rebasing ? '; Dependabot rebasing' : ''}`);
+    const status = classifyCurrent(pr, stuck, opts.policy);
+    const reason =
+      status === 'needs-review'
+        ? 'the armed change no longer matches the reviewed one: re-review and re-arm'
+        : `current; CI ${pr.ci}${pr.rebasing ? '; Dependabot rebasing' : ''}`;
+    return report(pr, status, reason);
   }
   if (pr.rebasing) return report(pr, 'refreshing', 'Dependabot is rebasing it');
   if (leader !== pr.number) {
@@ -150,7 +154,7 @@ async function actOnArmed(
   // A lagging stale label on a branch that is in fact current: judge it by CI.
   const status =
     result.outcome === 'already-current'
-      ? classifyCurrent(pr, stuck)
+      ? classifyCurrent(pr, stuck, opts.policy)
       : REFRESH_STATUS[result.outcome];
   return report(pr, status, `${result.outcome}: ${result.reason}`);
 }
