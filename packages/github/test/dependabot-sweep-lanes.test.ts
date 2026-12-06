@@ -80,6 +80,18 @@ describe('actOnLane', () => {
     expect(leader?.status).toBe('retrying');
   });
 
+  it('passes the lead on when the leader turns out closed', async () => {
+    outcomes({ 4: 'closed-untracked' });
+    await run([makeArmed(4), makeArmed(9)]);
+    expect(refreshPr.mock.calls.map(([, pr]) => pr)).toEqual([4, 9]);
+  });
+
+  it('passes the lead on when an already-current leader is stuck', async () => {
+    outcomes({ 4: 'already-current' });
+    await run([makeArmed(4, { stale: 'label', stuck: true }), makeArmed(9)]);
+    expect(refreshPr.mock.calls.map(([, pr]) => pr)).toEqual([4, 9]);
+  });
+
   it('counts a failed refresh so repeated failures can be capped', async () => {
     outcomes({ 4: 'failed' });
     const onFailed = vi.fn();

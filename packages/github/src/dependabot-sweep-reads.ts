@@ -101,6 +101,12 @@ export function latestRuns(runs: readonly CheckRun[]): CheckRun[] {
 }
 
 /**
+ * A run that hasn't settled: still queued or running, or `stale` (GitHub expired
+ * it without a result, so it must run again), as `merge-safety-state.ts` reads it.
+ */
+const isUnsettledRun = (r: CheckRun) => r.status !== 'completed' || r.conclusion === 'stale';
+
+/**
  * Fold the latest check-runs and the legacy combined status into one
  * {@link CiState}. `statusState` is `null` when no commit status was ever
  * posted: GitHub reports that case as `pending`, which would otherwise read as
@@ -109,8 +115,40 @@ export function latestRuns(runs: readonly CheckRun[]): CheckRun[] {
 export function aggregateCi(runs: readonly CheckRun[], statusState: string | null): CiState {
   if (runs.some(isFailedRun) || statusState === 'failure' || statusState === 'error')
     return 'failing';
-  if (runs.some((r) => r.status !== 'completed') || statusState === 'pending') return 'pending';
+  if (runs.some(isUnsettledRun) || statusState === 'pending') return 'pending';
   return runs.length === 0 && statusState === null ? 'none' : 'passing';
+}
+
+/** One commit status from the combined-status read. */
+interface CommitStatus {
+  state: string;
+  updated_at: string;
+}
+
+/**
+ * The two CI clocks, from check-runs and commit statuses alike: when the newest
+ * unsettled check started (a pending status counts from its last update), and
+ * when the last settled one finished.
+ */
+export function ciClocks(
+  runs: readonly CheckRun[],
+  statuses: readonly CommitStatus[],
+): Pick<SweepPr, 'ciSettledAt' | 'ciStartedAt'> {
+  const newest = (times: (string | null | undefined)[]) =>
+    times
+      .flatMap((t) => (t ? [t] : []))
+      .sort()
+      .at(-1) ?? '';
+  return {
+    ciStartedAt: newest([
+      ...runs.filter((r) => r.status !== 'completed').map((r) => r.started_at),
+      ...statuses.filter((s) => s.state === 'pending').map((s) => s.updated_at),
+    ]),
+    ciSettledAt: newest([
+      ...runs.map((r) => r.completed_at),
+      ...statuses.filter((s) => s.state !== 'pending').map((s) => s.updated_at),
+    ]),
+  };
 }
 
 /**
@@ -156,27 +194,20 @@ async function readCi(
     false,
     call,
   );
-  const status = await readJson<{ state: string; statuses: unknown[] }>(
+  const status = await readJson<{ state: string; statuses: CommitStatus[] }>(
     `repos/${repo}/commits/${sha}/status`,
     false,
     call,
   );
   if (raw === null || status === null) return null;
   const runs = latestRuns(raw.check_runs);
-  const statusState = status.statuses.length > 0 ? status.state : null;
-  const completions = runs.flatMap((r) => (r.completed_at ? [r.completed_at] : [])).sort();
-  const starts = runs
-    .filter((r) => r.status !== 'completed')
-    .flatMap((r) => (r.started_at ? [r.started_at] : []))
-    .sort();
   return {
-    ci: aggregateCi(runs, statusState),
+    ci: aggregateCi(runs, status.statuses.length > 0 ? status.state : null),
     checkNames: runs.map((r) => r.name),
     failedChecks: runs
       .filter(isFailedRun)
       .map((r) => ({ name: r.name, summary: r.output?.summary ?? '' })),
-    ciSettledAt: completions.at(-1) ?? '',
-    ciStartedAt: starts.at(-1) ?? '',
+    ...ciClocks(runs, status.statuses),
   };
 }
 
@@ -221,7 +252,13 @@ export async function readCommittedAt(
 
 /**
  * Complete an armed PR's snapshot (mergeable, changed files, CI, commit time),
- * or `null` when any read fails. Files and commit time are cached by head SHA.
+ * or `null` when any read fails or the head moved since the list was read.
+ * Files and commit time are cached by head SHA.
+ *
+ * The files endpoint and `mergeable` describe the PR's live head, while CI and
+ * the cache key use the listed one. So files are read first and the PR second:
+ * if Dependabot pushed in between (or before), the PR read shows a different
+ * head, and the snapshot is dropped for this pass rather than mixing two heads.
  */
 export async function readSweepPr(
   repo: string,
@@ -230,14 +267,14 @@ export async function readSweepPr(
   call: GhCallOptions = {},
 ): Promise<SweepPr | null> {
   const sha = listed.headSha;
-  const pull = await readJson<{ mergeable: boolean | null }>(
+  const paths = cache.paths.get(sha) ?? (await readPaths(repo, listed.number, call));
+  if (paths === null) return null;
+  const pull = await readJson<{ mergeable: boolean | null; head: { sha: string } }>(
     `repos/${repo}/pulls/${listed.number}`,
     false,
     call,
   );
-  if (pull === null) return null;
-  const paths = cache.paths.get(sha) ?? (await readPaths(repo, listed.number, call));
-  if (paths === null) return null;
+  if (pull?.head?.sha !== sha) return null;
   cache.paths.set(sha, paths);
   const ci = await readCi(repo, sha, call);
   const headCommittedAt = await readCommittedAt(repo, sha, cache, call);

@@ -180,6 +180,17 @@ describe('sweepPass: statuses', () => {
     expect(result?.prs[0]?.status).toBe('retrying');
   });
 
+  it('retries a PR whose head moved between the list and the detail read', async () => {
+    routeRepo([{ pull: makePull(4) }]);
+    const routed = boundedRun.getMockImplementation();
+    const moved = makePull(4, { head: { sha: 'newer' } });
+    boundedRun.mockImplementation(async (cmd: string, args: string[]) =>
+      args.some((a) => a.endsWith('pulls/4')) ? ok(moved) : routed?.(cmd, args),
+    );
+    const result = await sweepPass('o/r', passOpts, newSweepMemory());
+    expect(result?.prs[0]?.status).toBe('retrying');
+  });
+
   /** Run `passes` sweep passes on one memory; return the last pass's first PR status. */
   async function statusAfter(passes: number, memory = newSweepMemory()) {
     let status: string | undefined;

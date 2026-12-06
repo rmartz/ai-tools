@@ -3,6 +3,7 @@ import type { ConflictLane } from './conflict-lanes.js';
 import { refreshPr, type PrRefreshResult } from './pr-refresh.js';
 import type { SweepPr } from './dependabot-sweep-reads.js';
 import {
+  ACTIVE_STATUSES,
   classifyCurrent,
   leaderRank,
   type Staleness,
@@ -12,9 +13,11 @@ import {
 /**
  * Act on one conflict lane of armed PRs. Members are taken in leader-rank
  * order. The first member holds the lead: a current or rebasing leader makes
- * every stale member wait; a stale leader is refreshed. When that refresh
- * escalates, the lead passes to the next member in the same pass, so one stuck
- * PR never holds a whole lane.
+ * every stale member wait; a stale leader is refreshed. A refreshed leader keeps
+ * the lead only while its outcome is still moving (an active status). When it
+ * ends somewhere the sweep can't move (escalated, closed, or found current but
+ * red or stuck), the lead passes to the next member in the same pass, so one
+ * stuck PR never holds a whole lane.
  */
 
 export interface SweepPrReport {
@@ -120,7 +123,7 @@ export async function actOnLane(
       reports.push(report(pr, 'retrying', `stale (${stale}); a lane read failed, retrying`));
     } else {
       const r = await refreshLeader(armed, repo, ctx);
-      if (r.status !== 'needs-escalation') leader = pr.number;
+      if (ACTIVE_STATUSES.has(r.status)) leader = pr.number;
       reports.push(r);
     }
   }

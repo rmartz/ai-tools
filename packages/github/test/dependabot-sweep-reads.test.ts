@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { aggregateCi, latestRuns, type CheckRun } from '../src/dependabot-sweep-reads.js';
+import { aggregateCi, ciClocks, latestRuns, type CheckRun } from '../src/dependabot-sweep-reads.js';
 
 const makeCheckRun = (over: Partial<CheckRun> = {}): CheckRun => ({
   id: 1,
@@ -47,5 +47,32 @@ describe('aggregateCi', () => {
 
   it('reports a failed commit status as failing', () => {
     expect(aggregateCi([makeCheckRun()], 'error')).toBe('failing');
+  });
+
+  it('reports an expired (stale) check-run as pending, not passing', () => {
+    expect(aggregateCi([makeCheckRun({ conclusion: 'stale' })], null)).toBe('pending');
+  });
+});
+
+describe('ciClocks', () => {
+  const makeStatus = (state: string, updated_at: string) => ({ state, updated_at });
+
+  it('starts the pending clock at a pending commit status', () => {
+    const clocks = ciClocks([], [makeStatus('pending', '2026-11-29T11:58:00Z')]);
+    expect(clocks.ciStartedAt).toBe('2026-11-29T11:58:00Z');
+  });
+
+  it('settles at the latest of check-runs and commit statuses', () => {
+    const runs = [makeCheckRun({ completed_at: '2026-11-29T11:00:00Z' })];
+    const clocks = ciClocks(runs, [makeStatus('success', '2026-11-29T11:59:00Z')]);
+    expect(clocks.ciSettledAt).toBe('2026-11-29T11:59:00Z');
+  });
+
+  it('starts the pending clock at the newest running check-run', () => {
+    const runs = [
+      makeCheckRun({ id: 1, status: 'in_progress', started_at: '2026-11-29T09:00:00Z' }),
+      makeCheckRun({ id: 2, name: 'b', status: 'queued', started_at: '2026-11-29T11:57:00Z' }),
+    ];
+    expect(ciClocks(runs, []).ciStartedAt).toBe('2026-11-29T11:57:00Z');
   });
 });
