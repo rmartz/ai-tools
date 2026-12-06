@@ -1,3 +1,4 @@
+import { realSleep, type Sleeper } from './gh-call.js';
 import { newSweepMemory, sweepPass, type SweepPassOptions } from './dependabot-sweep-pass.js';
 import type { SweepPrReport } from './dependabot-sweep-lanes.js';
 
@@ -17,8 +18,11 @@ export interface SweepOptions extends SweepPassOptions {
   timeoutMs: number;
   /** Run a single pass instead of looping. */
   once?: boolean;
-  /** Injectable delay for tests. */
-  wait?: (ms: number) => Promise<void>;
+  /**
+   * The delay between passes, injectable for tests. Separate from the inherited
+   * `sleep`, which is `gh`'s retry backoff inside a single call.
+   */
+  wait?: Sleeper;
 }
 
 export interface SweepResult {
@@ -33,14 +37,12 @@ export interface SweepResult {
   timedOut: boolean;
 }
 
-const realWait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
-
 /** Sweep `repo` to a settled state, or `null` when the PR list cannot be read. */
 export async function sweepDependabot(
   repo: string,
   opts: SweepOptions,
 ): Promise<SweepResult | null> {
-  const wait = opts.wait ?? realWait;
+  const wait = opts.wait ?? realSleep;
   const clock = opts.now ?? (() => new Date());
   const deadline = clock().getTime() + opts.timeoutMs;
   const memory = newSweepMemory();

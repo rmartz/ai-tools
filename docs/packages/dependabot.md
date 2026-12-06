@@ -27,7 +27,8 @@ TS port of dotfiles' `wait-for-dependabot.py` + `lib/dependabot_state.py`, plus
   when the PR closed, Dependabot pushed or commented after the request, the body
   shows `Dependabot rebase failed`, or a self-started rebase finished; `missed` when the request is older than the
   ack grace (default 180 s) and Dependabot never reacted; otherwise `pending`. While
-  the body says `Dependabot is rebasing this PR` it is `pending` when there is no
+  the body says `Dependabot is rebasing this PR` (or `is recreating`, which
+  `bodyRebaseMarker` reads the same way) it is `pending` when there is no
   request, or when Dependabot already pushed or replied after the latest one (a new,
   self-started rebase that the earlier answer says nothing about). An unanswered
   request still falls through to `missed`. The marker has no timestamp, so one that
@@ -143,7 +144,11 @@ caller-supplied and changes whenever that format changes. The sweep never re-arm
 GitHub keeps auto-merge on across a rebase, and re-arming after a material change
 needs a review.
 
-### Stateless timers
+### Stateless timers (`dependabot-sweep-ci.ts`, `dependabot-sweep-classify.ts`)
+
+The CI read (`readCi`) folds a head's check-runs and commit statuses into one
+state and the two clocks below. It shares GitHub's pending rule for check-runs
+(`isCheckRunPending`) with the merge-safety reader.
 
 Every timer is judged from GitHub's own timestamps, never from memory of earlier
 passes. A fresh process (`--once`) therefore reaches the same statuses as a

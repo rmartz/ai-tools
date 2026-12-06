@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { aggregateCi, ciClocks, latestRuns, type CheckRun } from '../src/dependabot-sweep-reads.js';
+import { aggregateCi, ciClocks, latestRuns, type CheckRun } from '../src/dependabot-sweep-ci.js';
 
 const makeCheckRun = (over: Partial<CheckRun> = {}): CheckRun => ({
   id: 1,

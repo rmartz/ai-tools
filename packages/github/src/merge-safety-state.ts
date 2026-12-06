@@ -60,12 +60,19 @@ function statusState(state: string): MergeSafetyState {
 }
 
 /**
+ * A check-run that hasn't settled: still queued or running, or `stale` (GitHub
+ * marks a run left incomplete for 14 days `stale`, and it must run again).
+ */
+export function isCheckRunPending(run: { status: string; conclusion: string | null }): boolean {
+  return run.status !== 'completed' || run.conclusion === 'stale';
+}
+
+/**
  * An incomplete run is `pending` (its title says whether a verdict is coming).
- * GitHub marks a run left incomplete for 14 days `stale`, which keeps it pending.
  * GitHub merges a required check only on `success`, `neutral` or `skipped`.
  */
 function checkRunState(run: RawCheckRun): MergeSafetyState {
-  if (run.status !== 'completed' || run.conclusion === 'stale') return 'pending';
+  if (isCheckRunPending(run)) return 'pending';
   return ['success', 'neutral', 'skipped'].includes(run.conclusion ?? '') ? 'success' : 'failure';
 }
 

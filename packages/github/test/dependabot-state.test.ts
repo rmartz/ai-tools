@@ -56,6 +56,10 @@ describe('bodyRebaseMarker', () => {
     expect(bodyRebaseMarker('> **Dependabot is rebasing this PR**')).toBe('in_progress');
   });
 
+  it('detects an in-progress recreate', () => {
+    expect(bodyRebaseMarker('> **Dependabot is recreating this PR**')).toBe('in_progress');
+  });
+
   it('detects a failed rebase', () => {
     expect(bodyRebaseMarker('Dependabot rebase failed: conflicts')).toBe('failed');
   });

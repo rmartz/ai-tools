@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import type { CheckRun } from '../src/dependabot-sweep-reads.js';
+import type { CheckRun } from '../src/dependabot-sweep-ci.js';
 
 // `gh` is a real-world boundary — mock the runtime so the test is hermetic.
 const boundedRun = vi.fn();
@@ -275,8 +275,35 @@ function failReadsMatching(fragment: string): void {
   );
 }
 
+describe('sweepPass: listing', () => {
+  it('leaves out PRs that Dependabot did not open', async () => {
+    routeRepo([{ pull: makePull(4) }, { pull: makePull(5, { user: { login: 'rmartz' } }) }]);
+    const result = await sweepPass('o/r', passOpts, newSweepMemory());
+    expect(result?.prs.map((p) => p.number)).toEqual([4]);
+  });
+
+  it('treats a recreating notice as a refresh in progress', async () => {
+    const body = '> **Dependabot is recreating this PR**';
+    expect(await statusOf([{ pull: makePull(4, { body }), behindBy: 2 }])).toBe('refreshing');
+  });
+
+  it('reports an escalated head without calling refresh again', async () => {
+    routeRepo([{ pull: makePull(4), behindBy: 2 }]);
+    const memory = newSweepMemory();
+    memory.escalated.add('4@sha4');
+    const result = await sweepPass('o/r', passOpts, memory);
+    expect(result?.prs[0]?.status).toBe('needs-escalation');
+  });
+});
+
 describe('sweepDependabot: loop', () => {
   const loopOpts = { ...passOpts, intervalMs: 60_000, timeoutMs: 600_000, wait: async () => {} };
+
+  it('runs exactly one pass with once, even while a PR is in motion', async () => {
+    routeRepo([{ pull: makePull(4) }]);
+    const result = await sweepDependabot('o/r', { ...loopOpts, once: true });
+    expect(result).toMatchObject({ passes: 1, settled: false });
+  });
 
   it('stops after one pass when only agent work is left', async () => {
     routeRepo([{ pull: makePull(4, { auto_merge: null }) }]);

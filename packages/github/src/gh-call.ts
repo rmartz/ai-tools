@@ -17,7 +17,8 @@ export interface Transport {
 /** Injectable sleeper so tests can drive backoff without real delays. */
 export type Sleeper = (ms: number) => Promise<void>;
 
-const realSleep: Sleeper = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+/** The real-time {@link Sleeper}: the default wherever a sleeper is injectable. */
+export const realSleep: Sleeper = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 export interface GhCallOptions {
   /** Working directory for the `gh` subprocess. */
