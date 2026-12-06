@@ -147,16 +147,16 @@ call re-derives its decision from the PR, so concurrent agents converge.
   the pure state machine over the PR's timeline since Dependabot's last
   force-push:
 
-  | Observed on the latest request                                                 | Decision                     |
-  | ------------------------------------------------------------------------------ | ---------------------------- |
-  | No request since the last Dependabot push                                      | post `rebase`                |
-  | Body says "Dependabot is rebasing this PR", or request inside its window       | wait (`pending`)             |
-  | Refusal reply ("edited by someone other than…", "already up-to-date with…")    | `rebase` → post `recreate`   |
-  | Body says "Dependabot rebase failed"                                           | `rebase` → post `recreate`   |
-  | `recreate` refused or failed, or an unrecognised Dependabot reply              | `escalate`                   |
-  | No response after the window                                                   | re-post the **same** command |
-  | That command already posted `maxAttempts` times this cycle                     | `escalate`                   |
-  | Any reply since the push: "I don't have any knowledge about this pull request" | close (`closed-untracked`)   |
+  | Observed on the latest request                                                              | Decision                     |
+  | ------------------------------------------------------------------------------------------- | ---------------------------- |
+  | No request since the last Dependabot push                                                   | post `rebase`                |
+  | Body says Dependabot "is rebasing" or "is recreating" this PR, or request inside its window | wait (`pending`)             |
+  | Refusal reply ("edited by someone other than…", "already up-to-date with…")                 | `rebase` → post `recreate`   |
+  | Body says "Dependabot rebase failed"                                                        | `rebase` → post `recreate`   |
+  | `recreate` refused or failed, or an unrecognised Dependabot reply                           | `escalate`                   |
+  | No response after the window                                                                | re-post the **same** command |
+  | That command already posted `maxAttempts` times this cycle                                  | `escalate`                   |
+  | Any reply since the push: "I don't have any knowledge about this pull request"              | close (`closed-untracked`)   |
 
   The no-knowledge reply means Dependabot has lost track of the PR: no command
   can recover it, so `refreshPr` closes it (`closePullRequest`) and then posts an
@@ -214,33 +214,12 @@ creates (`mcp__github__create_pull_request`, `mcp__github__issue_write`).
   parse → resolve → fetch body → apply → edit. **Soft-fails** to a `skipped`/`error`
   outcome and never throws, so the hook always exits 0 and never blocks creation.
 
-### Dependabot request waiting (`dependabot-state.ts`, `dependabot-response.ts`, `wait-for-dependabot.ts`)
+### Dependabot request waiting and the Dependabot sweep
 
-TS port of dotfiles' `wait-for-dependabot.py` + `lib/dependabot_state.py`, plus
-**missed-request detection**.
-
-- `readDependabotSnapshot(repo, pr)` — one REST read of a PR's Dependabot
-  lifecycle: state (`open`/`closed`/`merged`), body rebase marker, the latest
-  `@dependabot rebase|recreate` request (and whether `dependabot[bot]` reacted to
-  it), and the latest `dependabot[bot]` commit and comment times. `null` on a
-  failed read.
-- `classifyDependabotResponse(snapshot, { now, ackGraceMs? })` — pure. `answered`
-  when the PR closed, Dependabot pushed or commented after the request, the body
-  shows `Dependabot rebase failed`, or a self-started rebase finished; `missed` when the request is older than the
-  ack grace (default 180 s) and Dependabot never reacted; otherwise `pending`. While
-  the body says `Dependabot is rebasing this PR` it is `pending` when there is no
-  request, or when Dependabot already pushed or replied after the latest one (a new,
-  self-started rebase that the earlier answer says nothing about). An unanswered
-  request still falls through to `missed`. The marker has no timestamp, so one that
-  never clears after an answered request reads `pending` until the wait times out:
-  a slower outcome, but never a false `answered`.
-  Dependabot acks a command it picks up with a 👍 within seconds, so no reaction
-  means it dropped the request. An acknowledged request stays `pending`.
-- `waitForDependabot(repo, prs, { all?, intervalMs?, timeoutMs?, ackGraceMs? })` —
-  polls until the first PR resolves (or every PR with `all`). Outcome is
-  `answered` / `missed` / `timeout` / `error` (5 consecutive failed reads); with
-  `all`, any missed PR makes the outcome `missed`. Clock, sleeper and reader are
-  injectable.
+`waitForDependabot` / `ai-wait-for-dependabot` (wait on a `@dependabot` request,
+with missed-request detection) and `sweepDependabot` / `ai-dependabot-sweep` (work
+the open Dependabot PRs through conflict lanes until only agent work is left) are
+documented on [dependabot](dependabot.md).
 
 ### Merge-safety waiting (`merge-safety-state.ts`, `merge-safety-verdict.ts`, `wait-for-merge-safety.ts`)
 
@@ -323,13 +302,12 @@ a record as a hidden marker), `ai-read-json-marker [--repo <owner/repo>]
 `ai-pr-refresh [--repo <owner/repo>] [--force] [--json] <pr>` (bring a PR current;
 prints the outcome and reason, exits 0 for a settled outcome, 1 for `failed`, 3 for
 `escalate`),
-`ai-wait-for-dependabot [--repo <owner/repo>] [--all] [--interval <s>] [--timeout <s>]
-[--ack-grace <s>] <pr>…` (exit 0 answered · 1 timeout · 2 read failure/usage ·
-3 missed — Dependabot never acknowledged the request; re-request or check the PR),
 `ai-wait-for-merge-safety [--repo <owner/repo>] [--interval <s>] [--timeout <s>]
 [--no-verdict-grace <s>] [--previous-head <sha>] [--json] <pr>` (exit 0 passed ·
 1 timeout · 2 read failure/usage · 3 failed · 4 blocked — `Update required`, update
-the branch · 5 no verdict on the head · 6 merged · 7 closed unmerged).
+the branch · 5 no verdict on the head · 6 merged · 7 closed unmerged),
+`ai-wait-for-dependabot` and `ai-dependabot-sweep` (flags and exit codes on
+[dependabot](dependabot.md)).
 
 `ai-origin-stamp` is the odd one out — not an interactive command but a
 `PostToolUse` **hook** entrypoint. It reads the hook payload as JSON on stdin,

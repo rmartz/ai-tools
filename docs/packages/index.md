@@ -8,6 +8,7 @@ layers at or below their own (see the repo's `AGENTS.md`).
 | ----- | ----------------------- | --------------------------------------------- |
 | 0     | `@rmartz/agent-runtime` | [agent-runtime](agent-runtime.md)             |
 | 0     | `@rmartz/github`        | [github](github.md)                           |
+| 0     | `@rmartz/github`        | [dependabot](dependabot.md)                   |
 | 1     | `@rmartz/worktree`      | [worktree](worktree.md)                       |
 | 1     | `@rmartz/verify`        | [verify](verify.md)                           |
 | 1     | `@rmartz/bootstrap`     | [bootstrap](bootstrap.md)                     |
@@ -17,3 +18,4 @@ layers at or below their own (see the repo's `AGENTS.md`).
 | 2     | `@rmartz/reporting`     | [reporting](reporting.md)                     |
 
 `bootstrap-workflows` is the golden whole-file workflow half of `@rmartz/bootstrap`.
+`dependabot` is the Dependabot request-waiting and conflict-lane sweep half of `@rmartz/github`.

@@ -89,10 +89,14 @@ interface RawReaction {
   created_at: string;
 }
 
-/** Classify a Dependabot PR body's rebase-status line. */
+/**
+ * Classify a Dependabot PR body's rebase-status line. `@dependabot recreate`
+ * posts its own "is recreating" notice, and it is in progress exactly like a
+ * rebase: the branch is about to be force-pushed.
+ */
 export function bodyRebaseMarker(body: string): RebaseMarker {
   if (/Dependabot rebase failed/i.test(body)) return 'failed';
-  if (/Dependabot is rebasing this PR/i.test(body)) return 'in_progress';
+  if (/Dependabot is (?:rebasing|recreating) this PR/i.test(body)) return 'in_progress';
   return 'none';
 }
 

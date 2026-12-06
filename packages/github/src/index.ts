@@ -48,6 +48,21 @@ export type {
   MergeMethod,
 } from './pr-ops.js';
 
+export { buildConflictLanes } from './conflict-lanes.js';
+export type { ConflictLane, LaneMember } from './conflict-lanes.js';
+
+export { sweepDependabot } from './dependabot-sweep.js';
+export type { SweepOptions, SweepResult } from './dependabot-sweep.js';
+export { sweepPass, newSweepMemory } from './dependabot-sweep-pass.js';
+export type { SweepMemory, SweepPassOptions, SweepPassResult } from './dependabot-sweep-pass.js';
+export type { SweepPrReport } from './dependabot-sweep-lanes.js';
+export { SWEEP_STATUSES, ACTIVE_STATUSES } from './dependabot-sweep-classify.js';
+export type { SweepPolicy, SweepStatus, Staleness } from './dependabot-sweep-classify.js';
+export { listOpenDependabotPrs } from './dependabot-sweep-reads.js';
+export type { ListedPr, SweepPr } from './dependabot-sweep-reads.js';
+export { aggregateCi, ciClocks, latestRuns } from './dependabot-sweep-ci.js';
+export type { CheckRun, CiSnapshot, CiState } from './dependabot-sweep-ci.js';
+
 export { refreshPr, PR_REFRESH_OUTCOMES } from './pr-refresh.js';
 export type { PrRefreshOutcome, PrRefreshResult, RefreshPrOptions } from './pr-refresh.js';
 
