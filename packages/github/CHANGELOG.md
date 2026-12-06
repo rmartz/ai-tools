@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.13.0](https://github.com/rmartz/ai-tools/compare/github-v0.12.0...github-v0.13.0) (2026-12-06)
+
+
+### Features
+
+* **github:** add ai-dependabot-sweep to drive Dependabot PRs through conflict lanes ([#454](https://github.com/rmartz/ai-tools/issues/454)) ([cc14955](https://github.com/rmartz/ai-tools/commit/cc14955ecd2821587a417e28396e253a7c9766a5))
+
 ## [0.12.0](https://github.com/rmartz/ai-tools/compare/github-v0.11.0...github-v0.12.0) (2026-11-28)
 
 
