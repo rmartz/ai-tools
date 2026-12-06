@@ -111,7 +111,9 @@ export function decideDependabotRefresh(
       reason: `Dependabot no longer tracks this PR (${firstLine(untracked.body)})`,
     };
   }
-  if (marker === 'in_progress') return { action: 'wait', reason: 'Dependabot is rebasing this PR' };
+  if (marker === 'in_progress') {
+    return { action: 'wait', reason: 'Dependabot is rebasing or recreating this PR' };
+  }
   if (!latest)
     return { action: 'post', command: 'rebase', reason: 'no request since the last push' };
 

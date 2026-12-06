@@ -11,7 +11,6 @@ export {
   parseSlugFromRemoteUrl,
   resolveRepoTarget,
   resolveProjectRef,
-  realSleep,
 } from './gh-call.js';
 export type {
   Transport,
@@ -63,7 +62,6 @@ export { listOpenDependabotPrs } from './dependabot-sweep-reads.js';
 export type { ListedPr, SweepPr } from './dependabot-sweep-reads.js';
 export { aggregateCi, ciClocks, latestRuns } from './dependabot-sweep-ci.js';
 export type { CheckRun, CiSnapshot, CiState } from './dependabot-sweep-ci.js';
-export { isCheckRunPending } from './merge-safety-state.js';
 
 export { refreshPr, PR_REFRESH_OUTCOMES } from './pr-refresh.js';
 export type { PrRefreshOutcome, PrRefreshResult, RefreshPrOptions } from './pr-refresh.js';

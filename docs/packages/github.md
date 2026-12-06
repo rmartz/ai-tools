@@ -147,16 +147,16 @@ call re-derives its decision from the PR, so concurrent agents converge.
   the pure state machine over the PR's timeline since Dependabot's last
   force-push:
 
-  | Observed on the latest request                                                 | Decision                     |
-  | ------------------------------------------------------------------------------ | ---------------------------- |
-  | No request since the last Dependabot push                                      | post `rebase`                |
-  | Body says "Dependabot is rebasing this PR", or request inside its window       | wait (`pending`)             |
-  | Refusal reply ("edited by someone other than…", "already up-to-date with…")    | `rebase` → post `recreate`   |
-  | Body says "Dependabot rebase failed"                                           | `rebase` → post `recreate`   |
-  | `recreate` refused or failed, or an unrecognised Dependabot reply              | `escalate`                   |
-  | No response after the window                                                   | re-post the **same** command |
-  | That command already posted `maxAttempts` times this cycle                     | `escalate`                   |
-  | Any reply since the push: "I don't have any knowledge about this pull request" | close (`closed-untracked`)   |
+  | Observed on the latest request                                                              | Decision                     |
+  | ------------------------------------------------------------------------------------------- | ---------------------------- |
+  | No request since the last Dependabot push                                                   | post `rebase`                |
+  | Body says Dependabot "is rebasing" or "is recreating" this PR, or request inside its window | wait (`pending`)             |
+  | Refusal reply ("edited by someone other than…", "already up-to-date with…")                 | `rebase` → post `recreate`   |
+  | Body says "Dependabot rebase failed"                                                        | `rebase` → post `recreate`   |
+  | `recreate` refused or failed, or an unrecognised Dependabot reply                           | `escalate`                   |
+  | No response after the window                                                                | re-post the **same** command |
+  | That command already posted `maxAttempts` times this cycle                                  | `escalate`                   |
+  | Any reply since the push: "I don't have any knowledge about this pull request"              | close (`closed-untracked`)   |
 
   The no-knowledge reply means Dependabot has lost track of the PR: no command
   can recover it, so `refreshPr` closes it (`closePullRequest`) and then posts an

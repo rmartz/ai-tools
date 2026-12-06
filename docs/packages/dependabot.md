@@ -76,9 +76,10 @@ A PR counts as armed when GitHub's native `auto_merge` is set, never by label.
 - **Armed** PRs also get `mergeable`, changed files and CI.
 
 Per-head reads (files, commit time) are cached by SHA for the run. An armed PR's
-files are read before the PR itself, and the PR read must show the listed head: if
-Dependabot pushed in between, the PR is `retrying` this pass instead of mixing state
-from two heads.
+files are read before the PR itself, and the PR read must show the listed head of an
+open PR: if Dependabot pushed in between, or the PR merged or closed, it is
+`retrying` this pass instead of mixing state from two heads. A PR that merged or
+closed drops into `left` on the next pass.
 
 Each armed PR is checked against the re-review gate first, then for staleness. The
 rest go into lanes. In each lane, members are ranked: rebasing, then current, then
