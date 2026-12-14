@@ -235,6 +235,24 @@ describe('decideDependabotRefresh: temporary refusal', () => {
     expect(decide({ requests, replies }).action).toBe('escalate');
   });
 
+  it('counts a request once when two refusals follow it', () => {
+    const requests = [makeRequest({ at: ago(20) }), makeRequest({ at: ago(5) })];
+    const replies = [
+      { at: ago(4), body: TEMPORARY_REPLY },
+      { at: ago(3), body: TEMPORARY_REPLY },
+    ];
+    expect(decide({ requests, replies }).action).toBe('cool-down');
+  });
+
+  it('keeps the refusal count across an unanswered post', () => {
+    const requests = [ago(120), ago(60), ago(5)].map((at) => makeRequest({ at }));
+    const replies = [
+      { at: ago(119), body: TEMPORARY_REPLY },
+      { at: ago(4), body: TEMPORARY_REPLY },
+    ];
+    expect(decide({ requests, replies }).action).toBe('escalate');
+  });
+
   it('restarts the refusal count after a different reply', () => {
     const requests = [
       makeRequest({ at: ago(120) }),

@@ -53,7 +53,7 @@ export interface PrRefreshResult {
 export interface RefreshPrOptions extends GhCallOptions {
   /** Act even when the branch reads as current (e.g. Dependabot wrongly claims it is). */
   force?: boolean;
-  /** Override the Dependabot wait windows / retry cap. */
+  /** Override the Dependabot wait windows, cooldown and retry limits. */
   policy?: Partial<DependabotRefreshPolicy>;
   /** Clock, injectable for tests. */
   now?: () => Date;

@@ -31,7 +31,7 @@ export interface SweepResult {
   /** PRs seen open in an earlier pass that have since merged or closed. */
   left: number[];
   passes: number;
-  /** No PR is left that the sweep could still move: the rest need the agent or a later run. */
+  /** No PR is left that this run could still move: the rest need the agent or a later run. */
   settled: boolean;
   /** The loop stopped on its timeout while some PR was still in motion. */
   timedOut: boolean;

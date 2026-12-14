@@ -180,8 +180,8 @@ call re-derives its decision from the PR, so concurrent agents converge.
   Dependabot 👍-reacts to every command it picks up — refused ones too — so the
   reaction only marks a request **acknowledged**, which switches it to the longer
   wait window. Defaults (`DEFAULT_DEPENDABOT_REFRESH_POLICY`): 10 minutes
-  unacknowledged, 30 minutes acknowledged, 3 unanswered
-  attempts per command, a 60-minute cooldown and 3 temporary refusals in a row.
+  unacknowledged, 30 minutes acknowledged, 3 unanswered attempts per
+  command, a 60-minute cooldown and 3 temporary refusals in a row.
   `readDependabotTimeline(repo, pr, body)` maps the shared
   `readDependabotActivity(repo, pr)` read (the same one `readDependabotSnapshot`
   uses) — request comments, Dependabot's replies, its last commit and the newest
@@ -230,7 +230,7 @@ creates (`mcp__github__create_pull_request`, `mcp__github__issue_write`).
 
 `waitForDependabot` / `ai-wait-for-dependabot` (wait on a `@dependabot` request,
 with missed-request detection) and `sweepDependabot` / `ai-dependabot-sweep` (work
-the open Dependabot PRs through conflict lanes until only agent work is left) are
+the open Dependabot PRs through conflict lanes until nothing is left that it can move) are
 documented on [dependabot](dependabot.md).
 
 ### Merge-safety waiting (`merge-safety-state.ts`, `merge-safety-verdict.ts`, `wait-for-merge-safety.ts`)
