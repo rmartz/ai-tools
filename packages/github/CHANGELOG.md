@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.13.1](https://github.com/rmartz/ai-tools/compare/github-v0.13.0...github-v0.13.1) (2026-12-14)
+
+
+### Bug Fixes
+
+* **github:** retry Dependabot's temporary refusal of a new PR after a cooldown ([#462](https://github.com/rmartz/ai-tools/issues/462)) ([8a27dad](https://github.com/rmartz/ai-tools/commit/8a27dad7df06a1d9c177c48750facc8ebbaa1b3e))
+
 ## [0.13.0](https://github.com/rmartz/ai-tools/compare/github-v0.12.0...github-v0.13.0) (2026-12-06)
 
 
