@@ -39,6 +39,7 @@ export const SWEEP_STATUSES = [
   'needs-review',
   'refreshing',
   'retrying',
+  'cooling-down',
   'needs-escalation',
   'needs-fix',
   'waiting-ci',

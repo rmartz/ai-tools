@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import {
   decideDependabotRefresh,
   isRebaseRefusal,
+  isTemporaryRefusal,
   isUntrackedReply,
   type DependabotCommandRequest,
   type DependabotTimeline,
@@ -27,7 +28,13 @@ const makeTimeline = (over: Partial<DependabotTimeline> = {}): DependabotTimelin
   ...over,
 });
 
-const POLICY = { pendingMinutes: 10, acknowledgedPendingMinutes: 30, maxAttempts: 3 };
+const POLICY = {
+  pendingMinutes: 10,
+  acknowledgedPendingMinutes: 30,
+  maxAttempts: 3,
+  temporaryRefusalCooldownMinutes: 45,
+  maxTemporaryRefusals: 2,
+};
 
 const decide = (over: Partial<DependabotTimeline>) =>
   decideDependabotRefresh(makeTimeline(over), NOW, POLICY);
@@ -183,5 +190,89 @@ describe('decideDependabotRefresh: untracked PR', () => {
   it('ignores a no-knowledge reply that predates the last Dependabot push', () => {
     const replies = [{ at: ago(700), body: UNTRACKED_REPLY }];
     expect(decide({ replies })).toMatchObject({ action: 'post', command: 'rebase' });
+  });
+});
+
+const TEMPORARY_REPLY =
+  "I can't perform [the requested action](https://github.com/o/r/pull/7#issuecomment-1) because this pull request was recently created and I'm still getting up to speed on it. Please try again later.";
+
+describe('isTemporaryRefusal', () => {
+  it('matches the still-getting-up-to-speed reply', () => {
+    expect(isTemporaryRefusal(TEMPORARY_REPLY)).toBe(true);
+  });
+
+  it('does not match another reply that says to try again later', () => {
+    expect(isTemporaryRefusal('Something went wrong. Please try again later.')).toBe(false);
+  });
+});
+
+describe('decideDependabotRefresh: temporary refusal', () => {
+  it('cools down until the cooldown since the reply has passed', () => {
+    // The request itself is already older than the cooldown; only the reply is not.
+    const requests = [makeRequest({ at: ago(50) })];
+    const replies = [{ at: ago(44), body: TEMPORARY_REPLY }];
+    expect(decide({ requests, replies }).action).toBe('cool-down');
+  });
+
+  it('re-posts rebase, not recreate, once the cooldown has passed', () => {
+    const requests = [makeRequest({ at: ago(47) })];
+    const replies = [{ at: ago(46), body: TEMPORARY_REPLY }];
+    expect(decide({ requests, replies })).toMatchObject({ action: 'post', command: 'rebase' });
+  });
+
+  it('re-posts recreate when recreate was the refused command', () => {
+    const requests = [makeRequest({ command: 'recreate', at: ago(47) })];
+    const replies = [{ at: ago(46), body: TEMPORARY_REPLY }];
+    expect(decide({ requests, replies })).toMatchObject({ action: 'post', command: 'recreate' });
+  });
+
+  it('escalates once the limit of refusals in a row is reached', () => {
+    const requests = [makeRequest({ at: ago(120) }), makeRequest({ at: ago(5) })];
+    const replies = [
+      { at: ago(119), body: TEMPORARY_REPLY },
+      { at: ago(4), body: TEMPORARY_REPLY },
+    ];
+    expect(decide({ requests, replies }).action).toBe('escalate');
+  });
+
+  it('restarts the refusal count after a different reply', () => {
+    const requests = [
+      makeRequest({ at: ago(120) }),
+      makeRequest({ at: ago(70) }),
+      makeRequest({ command: 'recreate', at: ago(5) }),
+    ];
+    const replies = [
+      { at: ago(119), body: TEMPORARY_REPLY },
+      { at: ago(69), body: 'Looks like this PR is already up-to-date with main!' },
+      { at: ago(4), body: TEMPORARY_REPLY },
+    ];
+    expect(decide({ requests, replies }).action).toBe('cool-down');
+  });
+
+  it('retries even when unanswered posts plus the refused one reach maxAttempts', () => {
+    const requests = [ago(90), ago(75), ago(60)].map((at) => makeRequest({ at }));
+    const replies = [{ at: ago(59), body: TEMPORARY_REPLY }];
+    expect(decide({ requests, replies }).action).toBe('post');
+  });
+
+  it('leaves a refused post out of the unanswered attempts', () => {
+    const requests = [ago(90), ago(75), ago(15)].map((at) => makeRequest({ at }));
+    const replies = [{ at: ago(74), body: TEMPORARY_REPLY }];
+    expect(decide({ requests, replies }).action).toBe('post');
+  });
+
+  it('still caps unanswered posts made around a refused one', () => {
+    const requests = [ago(120), ago(105), ago(40), ago(15)].map((at) => makeRequest({ at }));
+    const replies = [{ at: ago(104), body: TEMPORARY_REPLY }];
+    expect(decide({ requests, replies }).action).toBe('escalate');
+  });
+
+  it('acts on another reply to the same request over a temporary refusal', () => {
+    const requests = [makeRequest({ at: ago(5) })];
+    const replies = [
+      { at: ago(4), body: TEMPORARY_REPLY },
+      { at: ago(3), body: 'Looks like this PR is already up-to-date with main!' },
+    ];
+    expect(decide({ requests, replies })).toMatchObject({ action: 'post', command: 'recreate' });
   });
 });

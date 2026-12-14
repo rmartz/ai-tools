@@ -15,8 +15,8 @@ import {
  * order. The first member holds the lead: a current or rebasing leader makes
  * every stale member wait; a stale leader is refreshed. A refreshed leader keeps
  * the lead only while its outcome is still moving (an active status). When it
- * ends somewhere the sweep can't move (escalated, closed, or found current but
- * red or stuck), the lead passes to the next member in the same pass, so one
+ * ends somewhere the sweep can't move (escalated, cooling down, closed, or found
+ * current but red or stuck), the lead passes to the next member in the same pass, so one
  * stuck PR never holds a whole lane.
  */
 
@@ -51,6 +51,7 @@ const REFRESH_STATUS: Record<PrRefreshResult['outcome'], SweepStatus> = {
   'requested-recreate': 'refreshing',
   updated: 'refreshing',
   pending: 'refreshing',
+  'cooling-down': 'cooling-down',
   // A failed call is transient (a gh hiccup, a post that didn't land): retry it.
   failed: 'retrying',
   escalate: 'needs-escalation',

@@ -7,8 +7,8 @@ import type { SweepPrReport } from './dependabot-sweep-lanes.js';
  * stop. Each pass refreshes the stale leader of every conflict lane (see
  * `sweepPass`); between passes the loop waits for Dependabot's rebases, CI and
  * native auto-merge to land. It returns once no PR is in a state the sweep can
- * still move, so what is left needs the agent: a fix, an escalation, a review,
- * or a re-arm.
+ * still move, so what is left needs the agent (a fix, an escalation, a review,
+ * or a re-arm) or, when Dependabot put a refresh off, a later run.
  */
 
 export interface SweepOptions extends SweepPassOptions {
@@ -31,7 +31,7 @@ export interface SweepResult {
   /** PRs seen open in an earlier pass that have since merged or closed. */
   left: number[];
   passes: number;
-  /** No PR is left that the sweep could still move: the rest need the agent. */
+  /** No PR is left that the sweep could still move: the rest need the agent or a later run. */
   settled: boolean;
   /** The loop stopped on its timeout while some PR was still in motion. */
   timedOut: boolean;

@@ -96,6 +96,30 @@ describe('refreshPr: Dependabot strategy', () => {
     expect((await refreshPr('o/r', 7, noWait)).outcome).toBe('pending');
   });
 
+  it('reports cooling-down after a temporary refusal', async () => {
+    routeGh({
+      'pulls/7/commits': [],
+      'comments/11/reactions': [],
+      'issues/7/comments': [
+        {
+          id: 11,
+          user: { login: 'rmartz' },
+          body: '@dependabot rebase',
+          created_at: '2026-10-26T11:30:00Z',
+        },
+        {
+          id: 12,
+          user: { login: 'dependabot[bot]' },
+          body: "I can't perform the requested action because this pull request was recently created and I'm still getting up to speed on it. Please try again later.",
+          created_at: '2026-10-26T11:30:03Z',
+        },
+      ],
+      'pulls/7': makePull(),
+      compare: '3',
+    });
+    expect((await refreshPr('o/r', 7, noWait)).outcome).toBe('cooling-down');
+  });
+
   it('acts on a current branch when forced', async () => {
     routeGh({
       'pulls/7/commits': [],

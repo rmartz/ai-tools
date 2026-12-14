@@ -137,8 +137,8 @@ call re-derives its decision from the PR, so concurrent agents converge.
 
 - `refreshPr(repo, pr, { force?, policy?, now? })` → `{ outcome, reason }`, where
   `outcome` is one of `PR_REFRESH_OUTCOMES`: `already-current`, `requested-rebase`,
-  `requested-recreate`, `updated`, `pending`, `escalate`, `closed`,
-  `closed-untracked`, `failed`. A branch that is not behind its base (compare
+  `requested-recreate`, `updated`, `pending`, `cooling-down`, `escalate`,
+  `closed`, `closed-untracked`, `failed`. A branch that is not behind its base (compare
   `behind_by == 0`) and not conflicting is `already-current` with nothing posted;
   `force` skips that check (for when Dependabot wrongly claims a branch is
   current).
@@ -147,16 +147,19 @@ call re-derives its decision from the PR, so concurrent agents converge.
   the pure state machine over the PR's timeline since Dependabot's last
   force-push:
 
-  | Observed on the latest request                                                              | Decision                     |
-  | ------------------------------------------------------------------------------------------- | ---------------------------- |
-  | No request since the last Dependabot push                                                   | post `rebase`                |
-  | Body says Dependabot "is rebasing" or "is recreating" this PR, or request inside its window | wait (`pending`)             |
-  | Refusal reply ("edited by someone other than…", "already up-to-date with…")                 | `rebase` → post `recreate`   |
-  | Body says "Dependabot rebase failed"                                                        | `rebase` → post `recreate`   |
-  | `recreate` refused or failed, or an unrecognised Dependabot reply                           | `escalate`                   |
-  | No response after the window                                                                | re-post the **same** command |
-  | That command already posted `maxAttempts` times this cycle                                  | `escalate`                   |
-  | Any reply since the push: "I don't have any knowledge about this pull request"              | close (`closed-untracked`)   |
+  | Observed on the latest request                                                                | Decision                     |
+  | --------------------------------------------------------------------------------------------- | ---------------------------- |
+  | No request since the last Dependabot push                                                     | post `rebase`                |
+  | Body says Dependabot "is rebasing" or "is recreating" this PR, or request inside its window   | wait (`pending`)             |
+  | Refusal reply ("edited by someone other than…", "already up-to-date with…")                   | `rebase` → post `recreate`   |
+  | Body says "Dependabot rebase failed"                                                          | `rebase` → post `recreate`   |
+  | `recreate` refused or failed, or an unrecognised Dependabot reply                             | `escalate`                   |
+  | Temporary refusal ("recently created and I'm still getting up to speed"), inside its cooldown | `cooling-down`               |
+  | Temporary refusal, after its cooldown                                                         | re-post the **same** command |
+  | `maxTemporaryRefusals` requests temporarily refused in a row                                  | `escalate`                   |
+  | No response after the window                                                                  | re-post the **same** command |
+  | That command already went unanswered `maxAttempts` times this cycle                           | `escalate`                   |
+  | Any reply since the push: "I don't have any knowledge about this pull request"                | close (`closed-untracked`)   |
 
   The no-knowledge reply means Dependabot has lost track of the PR: no command
   can recover it, so `refreshPr` closes it (`closePullRequest`) and then posts an
@@ -166,10 +169,19 @@ call re-derives its decision from the PR, so concurrent agents converge.
   this runs only on a PR that needs refreshing; an untracked PR that is still
   current is left alone until it falls behind.
 
+  Dependabot sends the temporary refusal while it is still processing a new PR. It
+  is recognised by that wording, not by its closing "Please try again later", which
+  a real error could share. The cooldown runs from the reply. It is reported as
+  `cooling-down` rather than `pending` because the request has been answered:
+  `waitForDependabot` would return at once, and the cooldown outlasts a caller's
+  polling, so leave the PR for a later run. Temporarily refused requests don't count
+  towards `maxAttempts`, and any other reply restarts their own count.
+
   Dependabot 👍-reacts to every command it picks up — refused ones too — so the
   reaction only marks a request **acknowledged**, which switches it to the longer
   wait window. Defaults (`DEFAULT_DEPENDABOT_REFRESH_POLICY`): 10 minutes
-  unacknowledged, 30 minutes acknowledged, 3 attempts per command.
+  unacknowledged, 30 minutes acknowledged, 3 unanswered
+  attempts per command, a 60-minute cooldown and 3 temporary refusals in a row.
   `readDependabotTimeline(repo, pr, body)` maps the shared
   `readDependabotActivity(repo, pr)` read (the same one `readDependabotSnapshot`
   uses) — request comments, Dependabot's replies, its last commit and the newest

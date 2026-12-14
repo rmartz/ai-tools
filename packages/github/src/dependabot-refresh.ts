@@ -39,19 +39,26 @@ export interface DependabotRefreshPolicy {
   pendingMinutes: number;
   /** Minutes to wait after Dependabot acknowledged a request before re-posting it. */
   acknowledgedPendingMinutes: number;
-  /** Posts of one command per cycle before giving up and escalating. */
+  /** Unanswered posts of one command per cycle before giving up and escalating. */
   maxAttempts: number;
+  /** Minutes to wait after a "still getting up to speed" refusal before re-posting. */
+  temporaryRefusalCooldownMinutes: number;
+  /** Requests refused that way in a row before giving up and escalating. */
+  maxTemporaryRefusals: number;
 }
 
 export const DEFAULT_DEPENDABOT_REFRESH_POLICY: DependabotRefreshPolicy = {
   pendingMinutes: 10,
   acknowledgedPendingMinutes: 30,
   maxAttempts: 3,
+  temporaryRefusalCooldownMinutes: 60,
+  maxTemporaryRefusals: 3,
 };
 
 export type DependabotDecision =
   | { action: 'post'; command: DependabotCommand; reason: string }
   | { action: 'wait'; reason: string }
+  | { action: 'cool-down'; reason: string }
   | { action: 'escalate'; reason: string }
   | { action: 'close'; reason: string };
 
@@ -73,6 +80,16 @@ export function isUntrackedReply(body: string): boolean {
   return body.includes(UNTRACKED_PATTERN);
 }
 
+const TEMPORARY_REFUSAL_PATTERN = "recently created and I'm still getting up to speed";
+
+/**
+ * True when a Dependabot reply refuses a command only because the PR is new to it.
+ * Matches that specific wording: "try again later" alone could end a real error.
+ */
+export function isTemporaryRefusal(body: string): boolean {
+  return body.includes(TEMPORARY_REFUSAL_PATTERN);
+}
+
 function firstLine(body: string): string {
   return body.trim().split('\n')[0] ?? '';
 }
@@ -83,6 +100,51 @@ function afterRejection(command: DependabotCommand, why: string): DependabotDeci
     return { action: 'post', command: 'recreate', reason: `rebase was rejected (${why})` };
   }
   return { action: 'escalate', reason: `recreate was rejected (${why})` };
+}
+
+/**
+ * The requests in `cycle` (oldest first) that drew a temporary refusal. A reply
+ * belongs to the newest request before it, so a request counts at most once.
+ */
+function temporarilyRefused(
+  cycle: readonly DependabotCommandRequest[],
+  replies: readonly DependabotReply[],
+): DependabotCommandRequest[] {
+  return cycle.filter((request, i) => {
+    const next = cycle[i + 1];
+    return replies.some(
+      (r) =>
+        r.at > request.at && (next === undefined || r.at <= next.at) && isTemporaryRefusal(r.body),
+    );
+  });
+}
+
+/** Cool down after a temporary refusal, then repeat the command, up to the policy's limit. */
+function afterTemporaryRefusal(
+  latest: DependabotCommandRequest,
+  refusal: DependabotReply,
+  refusedInARow: number,
+  now: Date,
+  policy: DependabotRefreshPolicy,
+): DependabotDecision {
+  if (refusedInARow >= policy.maxTemporaryRefusals) {
+    return {
+      action: 'escalate',
+      reason: `Dependabot put off ${refusedInARow} requests in a row (${firstLine(refusal.body)})`,
+    };
+  }
+  const retryAt = Date.parse(refusal.at) + policy.temporaryRefusalCooldownMinutes * 60_000;
+  if (now.getTime() < retryAt) {
+    return {
+      action: 'cool-down',
+      reason: `Dependabot is still getting up to speed on this PR; retry after ${new Date(retryAt).toISOString()}`,
+    };
+  }
+  return {
+    action: 'post',
+    command: latest.command,
+    reason: `retrying ${latest.command} after a temporary refusal`,
+  };
 }
 
 /**
@@ -117,10 +179,19 @@ export function decideDependabotRefresh(
   if (!latest)
     return { action: 'post', command: 'rebase', reason: 'no request since the last push' };
 
-  const reply = timeline.replies.find((r) => r.at > latest.at);
+  const refused = temporarilyRefused(cycle, timeline.replies);
+  const answers = timeline.replies.filter((r) => r.at > latest.at);
+  // Any other reply outranks a temporary refusal, which may answer an older request.
+  const reply = answers.find((r) => !isTemporaryRefusal(r.body));
   if (reply) {
     if (isRebaseRefusal(reply.body)) return afterRejection(latest.command, firstLine(reply.body));
     return { action: 'escalate', reason: `Dependabot replied: ${firstLine(reply.body)}` };
+  }
+  const refusal = answers.at(-1);
+  if (refusal) {
+    const lastOther = timeline.replies.filter((r) => !isTemporaryRefusal(r.body)).at(-1)?.at ?? '';
+    const inARow = refused.filter((r) => r.at > lastOther).length;
+    return afterTemporaryRefusal(latest, refusal, inARow, now, policy);
   }
   if (marker === 'failed') return afterRejection(latest.command, 'Dependabot rebase failed');
 
@@ -134,7 +205,8 @@ export function decideDependabotRefresh(
     return { action: 'wait', reason: `${latest.command} request ${state}` };
   }
 
-  const attempts = cycle.filter((r) => r.command === latest.command).length;
+  // A temporarily refused post was answered, so it doesn't count as an attempt.
+  const attempts = cycle.filter((r) => r.command === latest.command && !refused.includes(r)).length;
   if (attempts >= policy.maxAttempts) {
     return {
       action: 'escalate',

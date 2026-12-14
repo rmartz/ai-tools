@@ -88,7 +88,7 @@ stale, then red, then stuck. The first member holds the lead:
 - A current or rebasing leader makes every stale member wait.
 - A stale leader goes through `refreshPr`.
 - A refreshed leader keeps the lead only while its outcome is active. When the
-  refresh escalates or closes the PR, or finds it current but red or stuck, the lead
+  refresh escalates, is cooling down or closes the PR, or finds it current but red or stuck, the lead
   passes to the next member in the same pass. A rebasing notice that never clears
   gives up the lead the same way, so one stuck PR never holds a whole lane.
 
@@ -101,20 +101,21 @@ clear when the head moves.
 
 Statuses (the **active** ones keep the loop running):
 
-| Status                 | Meaning                                                                      |
-| ---------------------- | ---------------------------------------------------------------------------- |
-| `parked`               | Has a park label.                                                            |
-| `automation-pending`\* | Unarmed; head still inside the automation grace window.                      |
-| `needs-review`         | Unarmed past the grace window, or armed with the re-review gate failing.     |
-| `refreshing`\*         | A rebase was requested or is running.                                        |
-| `retrying`\*           | A read or a `refreshPr` call failed; the next pass retries it.               |
-| `needs-escalation`     | `refreshPr` escalated, a rebasing notice never cleared, or 3 failures.       |
-| `needs-fix`            | Current, with red CI.                                                        |
-| `waiting-ci`\*         | Current, with CI running.                                                    |
-| `awaiting-merge`\*     | Current and green; native auto-merge should land it.                         |
-| `not-merging`          | Current, but stuck: green long after CI settled, or CI pending past a stall. |
-| `awaiting-lane`        | Stale, waiting on its lane's leader.                                         |
-| `closed`               | `refreshPr` found it closed, or closed it as untracked by Dependabot.        |
+| Status                 | Meaning                                                                         |
+| ---------------------- | ------------------------------------------------------------------------------- |
+| `parked`               | Has a park label.                                                               |
+| `automation-pending`\* | Unarmed; head still inside the automation grace window.                         |
+| `needs-review`         | Unarmed past the grace window, or armed with the re-review gate failing.        |
+| `refreshing`\*         | A rebase was requested or is running.                                           |
+| `retrying`\*           | A read or a `refreshPr` call failed; the next pass retries it.                  |
+| `cooling-down`         | Dependabot put the refresh off until a cooldown passes; a later run retries it. |
+| `needs-escalation`     | `refreshPr` escalated, a rebasing notice never cleared, or 3 failures.          |
+| `needs-fix`            | Current, with red CI.                                                           |
+| `waiting-ci`\*         | Current, with CI running.                                                       |
+| `awaiting-merge`\*     | Current and green; native auto-merge should land it.                            |
+| `not-merging`          | Current, but stuck: green long after CI settled, or CI pending past a stall.    |
+| `awaiting-lane`        | Stale, waiting on its lane's leader.                                            |
+| `closed`               | `refreshPr` found it closed, or closed it as untracked by Dependabot.           |
 
 \* active
 
@@ -202,5 +203,5 @@ ai-dependabot-sweep [--repo <owner/repo>] [--once] [--json]
 Defaults: grace 600 s, not-merging 300 s, CI stall 3600 s, interval 60 s (must be
 above 0), timeout 1800 s.
 
-Exit codes: 0 settled (everything left needs the agent), 1 read failure, 2 usage,
+Exit codes: 0 settled (everything left needs the agent or a later run), 1 read failure, 2 usage,
 3 still in motion (timed out, or `--once` with work in flight).

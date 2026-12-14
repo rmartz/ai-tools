@@ -311,6 +311,31 @@ describe('sweepDependabot: loop', () => {
     expect(result?.passes).toBe(1);
   });
 
+  it('leaves a cooling-down PR for a later run instead of waiting on it', async () => {
+    routeRepo([{ pull: makePull(4), behindBy: 2 }]);
+    const routed = boundedRun.getMockImplementation();
+    const comments = [
+      {
+        id: 11,
+        user: { login: 'rmartz' },
+        body: '@dependabot rebase',
+        created_at: '2026-11-29T11:50:00Z',
+      },
+      {
+        id: 12,
+        user: { login: 'dependabot[bot]' },
+        body: "this pull request was recently created and I'm still getting up to speed on it.",
+        created_at: '2026-11-29T11:50:03Z',
+      },
+    ];
+    boundedRun.mockImplementation(async (cmd: string, args: string[]) => {
+      if (args.some((a) => a.includes('issues/4/comments'))) return ok(comments);
+      return args.some((a) => a.includes('/reactions')) ? ok([]) : routed?.(cmd, args);
+    });
+    const result = await sweepDependabot('o/r', loopOpts);
+    expect(result).toMatchObject({ passes: 1, settled: true, prs: [{ status: 'cooling-down' }] });
+  });
+
   it('keeps passing until an armed PR merges, then reports it as left', async () => {
     routeRepo([{ pull: makePull(4) }]);
     const wait = vi.fn(async () => routeRepo([]));
