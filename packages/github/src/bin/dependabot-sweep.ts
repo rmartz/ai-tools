@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Thin CLI wrapper over `sweepDependabot`: parse args, print where every open
-// Dependabot PR stands. Exit 0 when settled (what is left needs the agent), 3 when
+// Dependabot PR stands. Exit 0 when settled (what is left needs the agent or a later run), 3 when
 // PRs are still in motion (timeout, or `--once`), 1 on a failed read, 2 on usage.
 import { sweepDependabot } from '../dependabot-sweep.js';
 import { resolveRepoTarget } from '../gh-call.js';

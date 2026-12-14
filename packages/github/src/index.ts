@@ -69,6 +69,7 @@ export type { PrRefreshOutcome, PrRefreshResult, RefreshPrOptions } from './pr-r
 export {
   decideDependabotRefresh,
   isRebaseRefusal,
+  isTemporaryRefusal,
   isUntrackedReply,
   DEFAULT_DEPENDABOT_REFRESH_POLICY,
 } from './dependabot-refresh.js';

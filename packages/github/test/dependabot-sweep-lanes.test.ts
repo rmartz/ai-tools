@@ -86,6 +86,12 @@ describe('actOnLane', () => {
     expect(refreshPr.mock.calls.map(([, pr]) => pr)).toEqual([4, 9]);
   });
 
+  it('passes the lead on while the leader is cooling down', async () => {
+    outcomes({ 4: 'cooling-down' });
+    await run([makeArmed(4), makeArmed(9)]);
+    expect(refreshPr.mock.calls.map(([, pr]) => pr)).toEqual([4, 9]);
+  });
+
   it('passes the lead on when an already-current leader is stuck', async () => {
     outcomes({ 4: 'already-current' });
     await run([makeArmed(4, { stale: 'label', stuck: true }), makeArmed(9)]);

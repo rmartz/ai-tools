@@ -20,6 +20,8 @@ import {
  *
  * - **Dependabot** owns its branch, so only a `@dependabot rebase|recreate`
  *   comment may update it. `decideDependabotRefresh` chooses which, or to wait.
+ *   `pending` means an answer is due soon; `cooling-down` means Dependabot put the
+ *   request off for longer than a caller should poll, so call again on a later run.
  *   A PR Dependabot has lost track of is closed (`closed-untracked`) so it can
  *   open a fresh one on its next run.
  * - **Any other PR** goes through GitHub's `update-branch` API (a merge of the
@@ -35,6 +37,7 @@ export const PR_REFRESH_OUTCOMES = [
   'requested-recreate',
   'updated',
   'pending',
+  'cooling-down',
   'escalate',
   'closed',
   'closed-untracked',
@@ -50,7 +53,7 @@ export interface PrRefreshResult {
 export interface RefreshPrOptions extends GhCallOptions {
   /** Act even when the branch reads as current (e.g. Dependabot wrongly claims it is). */
   force?: boolean;
-  /** Override the Dependabot wait windows / retry cap. */
+  /** Override the Dependabot wait windows, cooldown and retry limits. */
   policy?: Partial<DependabotRefreshPolicy>;
   /** Clock, injectable for tests. */
   now?: () => Date;
@@ -92,6 +95,7 @@ async function refreshDependabot(
   const policy = { ...DEFAULT_DEPENDABOT_REFRESH_POLICY, ...opts.policy };
   const decision = decideDependabotRefresh(timeline, (opts.now ?? (() => new Date()))(), policy);
   if (decision.action === 'wait') return { outcome: 'pending', reason: decision.reason };
+  if (decision.action === 'cool-down') return { outcome: 'cooling-down', reason: decision.reason };
   if (decision.action === 'escalate') return { outcome: 'escalate', reason: decision.reason };
   if (decision.action === 'close') return closeUntracked(repo, pr, decision.reason, opts);
   const posted = await addIssueComment(repo, pr, `@dependabot ${decision.command}`, opts);
