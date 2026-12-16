@@ -51,7 +51,8 @@ library so every consumer and the harness share one implementation.
 
 ## Conventions
 
-- Favor type inference; explicit type parameterization is a smell.
+- Favor type inference; explicit type parameterization is a smell (`reduce<T>` is
+  a lint error).
 - **Pin every dependency to a full `[major].[minor].[patch]` version** in each
   `package.json` — never an abbreviated `^3` or `^3.8`. **A published library keeps
   the range operator** (pin the base, `^3.8.3` / `~3.8.3`) so consumers dedupe; **a
@@ -79,35 +80,31 @@ library so every consumer and the harness share one implementation.
   conventions here are **statically enforced by `eslint.config.mjs`**, not left to
   review: no `any` / `@ts-ignore` (an `@ts-expect-error` _with a description_ is the
   sanctioned hatch), `import type` for type-only imports, no default exports, no
-  IIFEs, no `.then()` chains, and `describe` / `it` (not `test`) in tests — alongside
-  the layer boundaries and the `max-lines` cap.
+  IIFEs, no `.then()` chains, no `enum`, no exports from a `bin/` entrypoint,
+  kebab-case `.ts` file names, no variable bound only to be returned, and
+  `describe` / `it` (not `test`) and no `expect(xs.every(…))` in tests — alongside
+  the layer boundaries and the `max-lines` cap. The repo's own rules live in the
+  `local` plugin under `eslint-rules/`.
 - Tests are hermetic: mock real-world boundaries (`gh`, network, subprocess).
   Deny-by-default — a test that reaches the network is a bug.
-- **File naming is kebab-case everywhere** — source, tests, docs, and skill
-  markdown (`pr-diff.ts`, `skill-dispatch.test.ts`, `agent-runtime.md`,
-  `fix-review.md`). No `snake_case` and no `camelCase` filenames. The dotfiles
-  Python split of `foo-bar.py` (CLI) vs `foo_bar.py` (module) does **not** carry
-  over: a TS module and its CLI share one kebab-case stem (`pr-diff.ts` +
-  `bin/pr-diff.ts`). The only non-kebab filenames allowed are conventional
-  all-caps root meta files: `AGENTS.md`, `CLAUDE.md`, `README.md`, `LICENSE`.
+- **File naming is kebab-case everywhere.** `local/kebab-case-filename` enforces it
+  for `.ts` files; docs and skill markdown follow it too (`agent-runtime.md`,
+  `fix-review.md`). The only non-kebab filenames allowed are conventional all-caps
+  meta files: `AGENTS.md`, `CLAUDE.md`, `README.md`, `LICENSE`.
 - **Strict TypeScript throughout.** The strict flags (`strict`,
   `noUncheckedIndexedAccess`, `verbatimModuleSyntax` in `tsconfig.base.json`) are
   load-bearing; reach for a precise type, a narrowing guard, or `unknown` rather
   than escaping the type system. (The no-`any` / no-`@ts-ignore` half is
   ESLint-enforced — see above.)
-- **Value sets: prefer a structural string union over an `enum`.** Use
+- **Value sets are structural string unions, never an `enum`** (a lint error). Use
   `type MergeMethod = 'merge' | 'squash' | 'rebase'`; when you also need the values
   at runtime (validation, iteration), use an `as const` array and derive the type
   — `const MERGE_METHODS = [...] as const; type MergeMethod = (typeof MERGE_METHODS)[number]`.
-  Both stay structural, so raw literals and `gh`/API strings assign without a cast,
-  and they emit ~no runtime. Reserve `enum` for internal state you iterate as a unit
-  and never serialize raw: string enums are **nominal** (won't accept the underlying
-  literal, forcing a cast at every wire boundary), and `const enum` is unavailable
-  under `isolatedModules`, so a plain `enum` always ships a runtime object.
+  Both stay structural, so raw literals and `gh`/API strings assign without a cast.
+  String enums are **nominal** (a cast at every wire boundary), and `const enum` is
+  unavailable under `isolatedModules`.
 - **Named exports only.** Each package's public surface is its `index.ts` barrel;
   `bin/` entrypoints run a `main()` and export nothing.
-- No spurious variables — don't bind a value only to return it on the next line;
-  return the expression.
 
 ## Testing
 
@@ -126,6 +123,31 @@ library so every consumer and the harness share one implementation.
   - **Granularity scales with abstraction.** Pure utilities and serializers get
     thorough edge-case coverage; orchestration gets smoke tests that confirm the
     lower-level logic is wired up, not a re-test of every edge case.
+
+## Preventing recurrence
+
+Every real review finding gets two fixes: the instance, then whatever stops the
+next one. Climb this ladder and take the first rung that can reliably catch the
+mistake — tell the wrong form from the right one without false alarms:
+
+1. **Design it out.** Change the types, API or control flow so the mistake can't
+   be written.
+2. **Turn on an existing check.** A compiler option, a core or typescript-eslint
+   rule, or a `no-restricted-syntax` / `no-restricted-imports` entry in
+   `eslint.config.mjs` whose message names the right move.
+3. **Write a custom rule** in the `local` plugin (`eslint-rules/`; its `AGENTS.md`
+   says how). This is the default whenever a rule could reliably catch the mistake
+   and no existing check does.
+4. **Another automated check:** a test, a repo-hygiene check, or a CI script.
+5. **Prose, last.** A comment at the trap, or a line in these docs, for judgment
+   no check can encode.
+
+A new rule lands as an error with every existing violation fixed in the same PR;
+a rule with a large backlog gets its own issue instead. When a rule replaces prose
+here, cut the prose to a pointer at the rule. A custom rule that a second repo also
+needs is a candidate for a shared plugin rather than a copy.
+[rmartz/personal-budget#766](https://github.com/rmartz/personal-budget/pull/766) is
+a worked example of this setup.
 
 ## Docs
 

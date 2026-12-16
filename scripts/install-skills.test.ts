@@ -32,7 +32,7 @@ describe('installSkills', () => {
   it('symlinks every .md skill into the commands dir (creating it)', () => {
     const results = installSkills({ skillsDir, commandsDir });
     expect(results.map((r) => r.name)).toEqual(['discuss.md', 'review.md']); // sorted, .txt excluded
-    expect(results.every((r) => r.action === 'linked')).toBe(true);
+    expect(results.map((r) => r.action)).toEqual(['linked', 'linked']);
     expect(lstatSync(join(commandsDir, 'discuss.md')).isSymbolicLink()).toBe(true);
     expect(readlinkSync(join(commandsDir, 'discuss.md'))).toBe(join(skillsDir, 'discuss.md'));
   });
@@ -40,7 +40,7 @@ describe('installSkills', () => {
   it('is idempotent — a second run reports unchanged', () => {
     installSkills({ skillsDir, commandsDir });
     const second = installSkills({ skillsDir, commandsDir });
-    expect(second.every((r) => r.action === 'unchanged')).toBe(true);
+    expect(second.map((r) => r.action)).toEqual(['unchanged', 'unchanged']);
   });
 
   it('skips a conflicting real file without --force, replaces it with --force', () => {
@@ -82,7 +82,7 @@ describe('installSkills', () => {
 
   it('writes nothing in dry-run', () => {
     const results = installSkills({ skillsDir, commandsDir, dryRun: true });
-    expect(results.every((r) => r.action === 'linked')).toBe(true);
+    expect(results.map((r) => r.action)).toEqual(['linked', 'linked']);
     expect(() => lstatSync(commandsDir)).toThrow(); // commands dir never created
   });
 });
