@@ -70,6 +70,28 @@ ruleTester.run('no-immediate-return', noImmediateReturn, {
       output: null,
     },
     {
+      code: 'type Fn = () => number; function f() { const h = (() => 1) satisfies Fn; return h; }',
+      errors: [{ messageId: 'immediate' }],
+      output: null,
+    },
+    {
+      code: 'function f() { const h = (() => 1)!; return h; }',
+      errors: [{ messageId: 'immediate' }],
+      output: null,
+    },
+    {
+      // An unbraced case body is checked through its SwitchCase.
+      code: 'function f(n: number) { switch (n) { case 1: const x = n * 2; return x; } return 0; }',
+      errors: [{ messageId: 'immediate' }],
+      output: 'function f(n: number) { switch (n) { case 1: return n * 2; } return 0; }',
+    },
+    {
+      // A comment inside the return statement would be lost: reported, not fixed.
+      code: 'function f() { const x = 1 + 2; return /* c */ x; }',
+      errors: [{ messageId: 'immediate' }],
+      output: null,
+    },
+    {
       // A named function expression keeps its own name, so the fix is safe.
       code: 'function f() { const handler = function named() { return 1; }; return handler; }',
       errors: [{ messageId: 'immediate' }],

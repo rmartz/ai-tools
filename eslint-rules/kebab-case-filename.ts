@@ -11,8 +11,7 @@ const KEBAB_SEGMENT = /^[a-z0-9]+(-[a-z0-9]+)*$/;
  * breaks the shared-stem pairing of a module and its CLI (`pr-diff.ts` +
  * `bin/pr-diff.ts`). Each dot-separated segment of the base name is checked, so
  * suffixes like `.test` and `.d` stay allowed; a leading dot (`.eslintrc.ts`)
- * is ignored. Not auto-fixed: a rename touches
- * every importer.
+ * is ignored. Not auto-fixed: a rename touches every importer.
  */
 export const kebabCaseFilename = createRule({
   name: 'kebab-case-filename',
