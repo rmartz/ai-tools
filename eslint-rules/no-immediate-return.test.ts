@@ -10,6 +10,7 @@ ruleTester.run('no-immediate-return', noImmediateReturn, {
     'function f() { const x = 1, y = 2; return x; }',
     'function f() { const x = () => x; return x; }',
     'function f() { const { a } = { a: 1 }; return a; }',
+    'function f() { var x = 1; return x; }',
   ],
   invalid: [
     {
@@ -39,6 +40,40 @@ ruleTester.run('no-immediate-return', noImmediateReturn, {
       code: 'interface Foo { a: number } function f(flag: boolean, o: Foo): Foo {\n  const v = flag ? { a: 1, extra: 2 } : o;\n  return v;\n}',
       errors: [{ messageId: 'immediate' }],
       output: null,
+    },
+    {
+      // A comment inside the initializer survives the fix.
+      code: 'function f() { const x = 1 + /* keep */ 2; return x; }',
+      errors: [{ messageId: 'immediate' }],
+      output: 'function f() { return 1 + /* keep */ 2; }',
+    },
+    {
+      // An anonymous function takes its name from the variable: reported, not fixed.
+      code: 'function f() { const handler = () => 1; return handler; }',
+      errors: [{ messageId: 'immediate' }],
+      output: null,
+    },
+    {
+      code: 'function f() { const handler = function () { return 1; }; return handler; }',
+      errors: [{ messageId: 'immediate' }],
+      output: null,
+    },
+    {
+      code: 'function f() { const Cls = class {}; return Cls; }',
+      errors: [{ messageId: 'immediate' }],
+      output: null,
+    },
+    {
+      // A type assertion is erased, so the function is still named by the variable.
+      code: 'type Fn = () => number; function f() { const handler = (() => 1) as Fn; return handler; }',
+      errors: [{ messageId: 'immediate' }],
+      output: null,
+    },
+    {
+      // A named function expression keeps its own name, so the fix is safe.
+      code: 'function f() { const handler = function named() { return 1; }; return handler; }',
+      errors: [{ messageId: 'immediate' }],
+      output: 'function f() { return function named() { return 1; }; }',
     },
     {
       // A comment outside the expression would be lost: reported, not fixed.

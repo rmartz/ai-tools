@@ -72,7 +72,7 @@ const RESTRICTED_SYNTAX = [
   {
     selector: 'TSEnumDeclaration',
     message:
-      'Use a string union, or an `as const` array with the type derived from it, instead of an enum (AGENTS.md).',
+      'Use a string union, or an `as const` array with the type derived from it, instead of an enum. Internal state iterated as a unit may disable this with a reason (AGENTS.md).',
   },
   {
     selector: "CallExpression[callee.property.name='reduce'][typeArguments]",
@@ -100,11 +100,12 @@ const TEST_RESTRICTED_SYNTAX = [
     message: 'Use it() from Vitest, not test() (AGENTS.md).',
   },
   {
-    // `expect(xs.every(p)).toBe(true)` passes when `xs` is empty, and a failure
-    // says only "expected false to be true".
-    selector: "CallExpression[callee.name='expect'] > CallExpression[callee.property.name='every']",
+    // `expect(xs.every(p)).toBe(true)` passes when `xs` is empty, and any
+    // failure says only "expected false to be true". Never assert through it.
+    selector:
+      "CallExpression[callee.name='expect'] > CallExpression[callee.property.name='every'], CallExpression[callee.name='expect'] > ChainExpression > CallExpression[callee.property.name='every']",
     message:
-      '`every()` is vacuously true on an empty array. Assert the values themselves, e.g. `expect(xs.map(f)).toEqual([...])`.',
+      'Assert the values, not `every()`: it is vacuously true on an empty array and its failure hides which item failed. E.g. `expect(xs.map(f)).toEqual([...])`.',
   },
 ];
 
@@ -178,6 +179,7 @@ export default [
   {
     // The local plugin (eslint-rules/): this repo's own rules, applied everywhere.
     files: ['**/*.ts'],
+    languageOptions: { parser: tsparser, parserOptions: tsParserOptions },
     plugins: { local: localPlugin },
     rules: {
       'local/kebab-case-filename': 'error',

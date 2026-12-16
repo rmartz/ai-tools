@@ -11,7 +11,8 @@ tracking ledgers live in a reports repo (`AI_TRACKING_REPO`).
   they import sibling packages through their `exports` → `dist/`.
 - `pnpm test` (`pnpm test:watch`) — Vitest.
 - `pnpm typecheck` / `pnpm lint` / `pnpm format` (`format:check`) — Turbo
-  typecheck / ESLint / Prettier.
+  typecheck (plus `tsc -p eslint-rules`) / ESLint / Prettier. `pnpm test` also runs
+  the local ESLint rules' specs in `eslint-rules/`.
 - `pnpm run ci` — the full local gate (typecheck, lint, format, repo-hygiene
   checks, tests). Run before pushing, or use `~/.claude/scripts/pre-push-verify.py`.
 - `pnpm install:skills` — symlink the skills in `skills/` into `~/.claude`.
@@ -89,22 +90,26 @@ library so every consumer and the harness share one implementation.
   Deny-by-default — a test that reaches the network is a bug.
 - **File naming is kebab-case everywhere.** `local/kebab-case-filename` enforces it
   for `.ts` files; docs and skill markdown follow it too (`agent-runtime.md`,
-  `fix-review.md`). The only non-kebab filenames allowed are conventional all-caps
-  meta files: `AGENTS.md`, `CLAUDE.md`, `README.md`, `LICENSE`.
+  `fix-review.md`). A TS module and its CLI share one stem (`pr-diff.ts` +
+  `bin/pr-diff.ts`). The only non-kebab filenames allowed are conventional
+  all-caps meta files: `AGENTS.md`, `CLAUDE.md`, `README.md`, `CHANGELOG.md`,
+  `LICENSE`.
 - **Strict TypeScript throughout.** The strict flags (`strict`,
   `noUncheckedIndexedAccess`, `verbatimModuleSyntax` in `tsconfig.base.json`) are
   load-bearing; reach for a precise type, a narrowing guard, or `unknown` rather
   than escaping the type system. (The no-`any` / no-`@ts-ignore` half is
   ESLint-enforced — see above.)
-- **Value sets are structural string unions, never an `enum`** (a lint error). Use
+- **Value sets are structural string unions, not an `enum`** (a lint error). Use
   `type MergeMethod = 'merge' | 'squash' | 'rebase'`; when you also need the values
   at runtime (validation, iteration), use an `as const` array and derive the type
   — `const MERGE_METHODS = [...] as const; type MergeMethod = (typeof MERGE_METHODS)[number]`.
   Both stay structural, so raw literals and `gh`/API strings assign without a cast.
   String enums are **nominal** (a cast at every wire boundary), and `const enum` is
-  unavailable under `isolatedModules`.
+  unavailable under `isolatedModules`. The one exception is internal state you
+  iterate as a unit and never serialize raw: disable the rule on that line with a
+  reason.
 - **Named exports only.** Each package's public surface is its `index.ts` barrel;
-  `bin/` entrypoints run a `main()` and export nothing.
+  `bin/` entrypoints run a `main()` (the no-export half is linted).
 
 ## Testing
 

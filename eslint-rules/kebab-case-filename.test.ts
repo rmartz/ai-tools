@@ -10,6 +10,7 @@ ruleTester.run('kebab-case-filename', kebabCaseFilename, {
     { code, filename: 'test/skill-dispatch.test.ts' },
     { code, filename: 'src/index.ts' },
     { code, filename: 'src/v2-client.ts' },
+    { code, filename: 'src/.dot-config.ts' },
   ],
   invalid: [
     {

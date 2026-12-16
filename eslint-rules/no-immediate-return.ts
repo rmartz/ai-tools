@@ -3,23 +3,42 @@ import { AST_NODE_TYPES } from '@typescript-eslint/utils';
 
 import { createRule } from './create-rule.ts';
 
+type VisitorKeys = Readonly<Record<string, readonly string[] | undefined>>;
+
+/** Narrows an AST child slot's value to a node. */
+function isNode(value: unknown): value is TSESTree.Node {
+  return typeof value === 'object' && value !== null && 'type' in value;
+}
+
 /** True when `node` is or contains an object literal (`[{ a: 1 }]`, `f ? { a: 1 } : o`). */
-function containsObjectLiteral(
-  node: TSESTree.Node,
-  visitorKeys: Readonly<Record<string, readonly string[] | undefined>>,
-): boolean {
+function containsObjectLiteral(node: TSESTree.Node, visitorKeys: VisitorKeys): boolean {
   if (node.type === AST_NODE_TYPES.ObjectExpression) return true;
-  return (visitorKeys[node.type] ?? []).some((key) => {
-    const child: unknown = node[key as keyof TSESTree.Node];
-    const children: unknown[] = Array.isArray(child) ? child : [child];
-    return children.some(
-      (item) =>
-        typeof item === 'object' &&
-        item !== null &&
-        'type' in item &&
-        containsObjectLiteral(item as TSESTree.Node, visitorKeys),
-    );
-  });
+  const keys = visitorKeys[node.type] ?? [];
+  return Object.entries(node)
+    .filter(([key]) => keys.includes(key))
+    .flatMap(([, child]: [string, unknown]) => (Array.isArray(child) ? child : [child]))
+    .some((item: unknown) => isNode(item) && containsObjectLiteral(item, visitorKeys));
+}
+
+/**
+ * True when `init` is an anonymous function or class, which takes its `.name`
+ * from the binding (`const handler = () => 1` names it `handler`). Returning it
+ * directly would leave it unnamed. Type-only wrappers are erased at runtime, so
+ * they don't block the naming and are looked through.
+ */
+function takesBindingName(init: TSESTree.Expression): boolean {
+  if (
+    init.type === AST_NODE_TYPES.TSAsExpression ||
+    init.type === AST_NODE_TYPES.TSSatisfiesExpression ||
+    init.type === AST_NODE_TYPES.TSNonNullExpression
+  )
+    return takesBindingName(init.expression);
+  return (
+    init.type === AST_NODE_TYPES.ArrowFunctionExpression ||
+    ((init.type === AST_NODE_TYPES.FunctionExpression ||
+      init.type === AST_NODE_TYPES.ClassExpression) &&
+      init.id === null)
+  );
 }
 
 /**
@@ -29,7 +48,8 @@ function containsObjectLiteral(
  * only when no comment would be lost. An initializer containing an object
  * literal is reported but not fixed: returned directly, the literal becomes
  * subject to excess-property checks against the return type, which the
- * variable avoided.
+ * variable avoided. An anonymous function or class is also reported but not
+ * fixed, since it takes its `.name` from the variable.
  */
 export const noImmediateReturn = createRule({
   name: 'no-immediate-return',
@@ -83,7 +103,9 @@ export const noImmediateReturn = createRule({
           messageId: 'immediate',
           data: { name: declarator.id.name },
           fix:
-            lostComments.length > 0 || containsObjectLiteral(init, sourceCode.visitorKeys)
+            lostComments.length > 0 ||
+            containsObjectLiteral(init, sourceCode.visitorKeys) ||
+            takesBindingName(init)
               ? undefined
               : (fixer) =>
                   fixer.replaceTextRange(

@@ -10,7 +10,8 @@ const KEBAB_SEGMENT = /^[a-z0-9]+(-[a-z0-9]+)*$/;
  * A `snake_case` or `camelCase` stem splits one concept across two spellings and
  * breaks the shared-stem pairing of a module and its CLI (`pr-diff.ts` +
  * `bin/pr-diff.ts`). Each dot-separated segment of the base name is checked, so
- * suffixes like `.test` and `.d` stay allowed. Not auto-fixed: a rename touches
+ * suffixes like `.test` and `.d` stay allowed; a leading dot (`.eslintrc.ts`)
+ * is ignored. Not auto-fixed: a rename touches
  * every importer.
  */
 export const kebabCaseFilename = createRule({
@@ -29,7 +30,7 @@ export const kebabCaseFilename = createRule({
     return {
       Program(node) {
         const name = path.basename(context.filename);
-        const segments = name.split('.').slice(0, -1);
+        const segments = name.replace(/^\./, '').split('.').slice(0, -1);
         if (segments.every((segment) => KEBAB_SEGMENT.test(segment))) return;
         context.report({ node, messageId: 'notKebab', data: { name } });
       },
