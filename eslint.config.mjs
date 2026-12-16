@@ -4,6 +4,8 @@ import tsparser from '@typescript-eslint/parser';
 import boundaries from 'eslint-plugin-boundaries';
 import importPlugin from 'eslint-plugin-import';
 
+import { localPlugin } from './eslint-rules/index.ts';
+
 /**
  * Layer model (lower numbers are more foundational; a layer may only import
  * from layers below it). This is the structural successor to dotfiles'
@@ -67,6 +69,27 @@ const RESTRICTED_SYNTAX = [
     selector: 'ExportDefaultDeclaration',
     message: 'Named exports only — no default exports (AGENTS.md).',
   },
+  {
+    selector: 'TSEnumDeclaration',
+    message:
+      'Use a string union, or an `as const` array with the type derived from it, instead of an enum. Internal state iterated as a unit may disable this with a reason (AGENTS.md).',
+  },
+  {
+    selector: "CallExpression[callee.property.name='reduce'][typeArguments]",
+    message:
+      'Let `reduce` infer its type: annotate the initial value, or restructure with filter/map (AGENTS.md: favor type inference).',
+  },
+];
+
+// A `bin/` entrypoint runs `main()` and exports nothing; logic a consumer needs
+// belongs in the library beside it (AGENTS.md, "Dual interface").
+const BIN_RESTRICTED_SYNTAX = [
+  ...RESTRICTED_SYNTAX,
+  {
+    selector: ':matches(ExportNamedDeclaration, ExportAllDeclaration)',
+    message:
+      'A bin/ entrypoint exports nothing. Move what it exports into the library and import it from there (AGENTS.md).',
+  },
 ];
 
 // Tests additionally forbid Vitest's `test()` global — the repo uses describe/it.
@@ -75,6 +98,14 @@ const TEST_RESTRICTED_SYNTAX = [
   {
     selector: "CallExpression[callee.name='test']",
     message: 'Use it() from Vitest, not test() (AGENTS.md).',
+  },
+  {
+    // `expect(xs.every(p)).toBe(true)` passes when `xs` is empty, and any
+    // failure says only "expected false to be true". Never assert through it.
+    selector:
+      "CallExpression[callee.name='expect'] > CallExpression[callee.property.name='every'], CallExpression[callee.name='expect'] > ChainExpression > CallExpression[callee.property.name='every']",
+    message:
+      'Assert the values, not `every()`: it is vacuously true on an empty array and its failure hides which item failed. E.g. `expect(xs.map(f)).toEqual([...])`.',
   },
 ];
 
@@ -118,8 +149,13 @@ export default [
     },
   },
   {
-    // Repo-level scripts (the CI gates themselves) — basic rules, no boundaries.
-    files: ['scripts/**/*.ts'],
+    files: ['packages/*/src/bin/**/*.ts'],
+    rules: { 'no-restricted-syntax': ['error', ...BIN_RESTRICTED_SYNTAX] },
+  },
+  {
+    // Repo-level scripts (the CI gates themselves) and the local ESLint plugin —
+    // basic rules, no boundaries.
+    files: ['scripts/**/*.ts', 'eslint-rules/**/*.ts'],
     languageOptions: { parser: tsparser, parserOptions: tsParserOptions },
     plugins: { '@typescript-eslint': tseslint },
     rules: {
@@ -138,6 +174,16 @@ export default [
       'max-lines': ['error', { max: 720 }],
       ...STYLE_RULES,
       'no-restricted-syntax': ['error', ...TEST_RESTRICTED_SYNTAX],
+    },
+  },
+  {
+    // The local plugin (eslint-rules/): this repo's own rules, applied everywhere.
+    files: ['**/*.ts'],
+    languageOptions: { parser: tsparser, parserOptions: tsParserOptions },
+    plugins: { local: localPlugin },
+    rules: {
+      'local/kebab-case-filename': 'error',
+      'local/no-immediate-return': 'error',
     },
   },
 ];

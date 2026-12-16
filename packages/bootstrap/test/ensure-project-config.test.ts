@@ -69,9 +69,7 @@ describe('ensureProjectConfig', () => {
     const res = ensureProjectConfig(dir);
     // No new writes on a second run: everything is unchanged, and the gated
     // auto-merge workflow stays withheld (idempotent, not re-created).
-    expect(res.outcomes.every((o) => o.action === 'unchanged' || o.action === 'withheld')).toBe(
-      true,
-    );
+    expect(new Set(res.outcomes.map((o) => o.action))).toEqual(new Set(['unchanged', 'withheld']));
     expect(read('.prettierignore')).toBe(first);
     // Exactly one managed block.
     const occurrences = first.split(BLOCK_BEGIN).length - 1;

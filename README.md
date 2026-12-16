@@ -30,11 +30,11 @@ pnpm run test:watch
 
 ## CI gates (enforced from commit #1)
 
-- **typecheck** — `tsc` across all packages
-- **lint** — ESLint incl. layer boundaries, `max-lines` (480 src / 720 test — the sole file-length cap), no import cycles
+- **typecheck** — `tsc` across all packages and `eslint-rules/`
+- **lint** — ESLint incl. layer boundaries, `max-lines` (480 src / 720 test — the sole file-length cap), no import cycles, and the repo-local rules in `eslint-rules/`
 - **format** — Prettier check
 - **OKF docs** — `pnpm run check:okf` / `ai-repo-hygiene okf --check` (every `docs/` page has valid frontmatter + a real resource)
-- **test** — vitest (globbed discovery; no manual test list to fall out of sync)
+- **test** — vitest (globbed discovery; no manual test list to fall out of sync), including the local rules' RuleTester specs
 
 ## Publishing & consuming (GitHub Packages, private)
 
