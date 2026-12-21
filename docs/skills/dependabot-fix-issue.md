@@ -11,7 +11,8 @@ tags: [issues, dependabot, judgment, ci]
 When a Dependabot version bump goes red because the new version needs an
 accompanying **code change** (a new lint rule, a renamed API, a stricter type, a
 compatibility shim), this skill is the judgment for filing a clear fix issue:
-first rule out non-fixable infrastructure failures and flakes, classify _why_ the
+first rule out non-fixable infrastructure failures, flakes and merge holds (a red
+check that only waits on a label, a sign-off or a branch update), classify _why_ the
 bump needs a change, then author a deduped issue carrying the `Fixes Dependabot
 PR #<N>` back-link and the manifest-scope guidance (bundle the offending package
 bump into the fix PR by default — closing the regression window between the fix

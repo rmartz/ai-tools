@@ -1,5 +1,13 @@
 import { describe, it, expect } from 'vitest';
-import { aggregateCi, ciClocks, latestRuns, type CheckRun } from '../src/dependabot-sweep-ci.js';
+import {
+  aggregateCi,
+  ciClocks,
+  combinedState,
+  holdsAsPending,
+  latestRuns,
+  type CheckRun,
+  type CommitStatus,
+} from '../src/dependabot-sweep-ci.js';
 
 const makeCheckRun = (over: Partial<CheckRun> = {}): CheckRun => ({
   id: 1,
@@ -74,5 +82,91 @@ describe('ciClocks', () => {
       makeCheckRun({ id: 2, name: 'b', status: 'queued', started_at: '2026-11-29T11:57:00Z' }),
     ];
     expect(ciClocks(runs, []).ciStartedAt).toBe('2026-11-29T11:57:00Z');
+  });
+});
+
+describe('combinedState', () => {
+  const makeStatuses = (...states: string[]): CommitStatus[] =>
+    states.map((state) => ({ state, updated_at: '2026-11-29T11:00:00Z' }));
+
+  it('reports null when no status was posted', () => {
+    expect(combinedState([])).toBeNull();
+  });
+
+  it('lets an error outrank a pending status', () => {
+    expect(combinedState(makeStatuses('success', 'pending', 'error'))).toBe('failure');
+  });
+
+  it('lets a pending status outrank a success', () => {
+    expect(combinedState(makeStatuses('success', 'pending'))).toBe('pending');
+  });
+
+  it('reports all-green statuses as success', () => {
+    expect(combinedState(makeStatuses('success', 'success'))).toBe('success');
+  });
+});
+
+describe('holdsAsPending', () => {
+  const HOLD = 'on hold for a person';
+  const makeHeldRun = (over: Partial<CheckRun> = {}) =>
+    makeCheckRun({
+      conclusion: 'action_required',
+      started_at: '2026-11-29T11:10:00Z',
+      completed_at: '2026-11-29T11:20:00Z',
+      output: { title: 'On Hold For A Person: sign-off', summary: '' },
+      ...over,
+    });
+  const makeStatus = (over: Partial<CommitStatus> = {}): CommitStatus => ({
+    state: 'failure',
+    description: 'On Hold For A Person',
+    updated_at: '2026-11-29T11:00:00Z',
+    ...over,
+  });
+
+  it('rewrites a held check-run as one still running since it started', () => {
+    expect(holdsAsPending([makeHeldRun()], [], HOLD).runs[0]).toMatchObject({
+      status: 'in_progress',
+      conclusion: null,
+      started_at: '2026-11-29T11:10:00Z',
+      completed_at: null,
+    });
+  });
+
+  it('times a held check-run with no start from its completion', () => {
+    const [run] = holdsAsPending([makeHeldRun({ started_at: null })], [], HOLD).runs;
+    expect(run?.started_at).toBe('2026-11-29T11:20:00Z');
+  });
+
+  it('leaves an action_required check-run without the text alone', () => {
+    const run = makeHeldRun({ output: { title: 'Configure the app', summary: HOLD } });
+    expect(holdsAsPending([run], [], HOLD).runs).toEqual([run]);
+  });
+
+  it('leaves a check-run without output alone', () => {
+    const run = makeHeldRun({ output: null });
+    expect(holdsAsPending([run], [], HOLD).runs).toEqual([run]);
+  });
+
+  it('leaves a passing check-run whose title has the text alone', () => {
+    const run = makeHeldRun({ conclusion: 'success' });
+    expect(holdsAsPending([run], [], HOLD).runs).toEqual([run]);
+  });
+
+  it('rewrites a held commit status as pending', () => {
+    expect(holdsAsPending([], [makeStatus()], HOLD).statuses[0]?.state).toBe('pending');
+  });
+
+  it('leaves a failed commit status without the text alone', () => {
+    const status = makeStatus({ description: null });
+    expect(holdsAsPending([], [status], HOLD).statuses).toEqual([status]);
+  });
+
+  it.each([null, '', ' '])('changes nothing when the hold text is %j', (holdMatch) => {
+    const run = makeHeldRun();
+    const status = makeStatus();
+    expect(holdsAsPending([run], [status], holdMatch)).toEqual({
+      runs: [run],
+      statuses: [status],
+    });
   });
 });

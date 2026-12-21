@@ -60,8 +60,14 @@ export { SWEEP_STATUSES, ACTIVE_STATUSES } from './dependabot-sweep-classify.js'
 export type { SweepPolicy, SweepStatus, Staleness } from './dependabot-sweep-classify.js';
 export { listOpenDependabotPrs } from './dependabot-sweep-reads.js';
 export type { ListedPr, SweepPr } from './dependabot-sweep-reads.js';
-export { aggregateCi, ciClocks, latestRuns } from './dependabot-sweep-ci.js';
-export type { CheckRun, CiSnapshot, CiState } from './dependabot-sweep-ci.js';
+export {
+  aggregateCi,
+  ciClocks,
+  combinedState,
+  holdsAsPending,
+  latestRuns,
+} from './dependabot-sweep-ci.js';
+export type { CheckRun, CiSnapshot, CiState, CommitStatus } from './dependabot-sweep-ci.js';
 
 export { refreshPr, PR_REFRESH_OUTCOMES } from './pr-refresh.js';
 export type { PrRefreshOutcome, PrRefreshResult, RefreshPrOptions } from './pr-refresh.js';

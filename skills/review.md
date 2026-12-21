@@ -94,7 +94,8 @@ Analyze the diff and form findings covering:
   requirement). Personal preferences are not findings.
 - **Correctness & risks** — bugs, edge cases, security concerns, and any CI
   failure directly caused by this PR's code. (Do not skip a CI-failing PR — a
-  finding that diagnoses whether this PR's code caused the failure is high value.)
+  finding that diagnoses whether this PR's code caused the failure is high value. A
+  red check whose title says `merge hold, not a CI failure` isn't one.)
 - **Test coverage** — meaningful gaps; mock real-world boundaries (`gh`, network,
   subprocess) — a test that reaches the network is itself a finding.
 
