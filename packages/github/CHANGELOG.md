@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.14.0](https://github.com/rmartz/ai-tools/compare/github-v0.13.1...github-v0.14.0) (2026-12-21)
+
+
+### Features
+
+* **github:** add ai-dependabot-scan to scan dependabot.yml entries and wait for the jobs ([#482](https://github.com/rmartz/ai-tools/issues/482)) ([7662a50](https://github.com/rmartz/ai-tools/commit/7662a50f0ec9a5de74c3e432d2af4772dde2ba91))
+
 ## [0.13.1](https://github.com/rmartz/ai-tools/compare/github-v0.13.0...github-v0.13.1) (2026-12-14)
 
 
