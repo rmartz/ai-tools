@@ -160,7 +160,7 @@ export async function sweepPass(
         listedReport(pr, 'needs-escalation', 'refresh escalated on this head'),
       );
     } else {
-      const full = await readSweepPr(repo, pr, memory.cache, opts.policy.holdMatch, opts);
+      const full = await readSweepPr(repo, pr, memory.cache, opts.policy.holdMatch ?? null, opts);
       // The gate needs only the snapshot, so a later compare failure can't mask it.
       if (full !== null && needsRereview(full, opts.policy)) {
         const reason = 'the armed change no longer matches the reviewed one: re-review and re-arm';

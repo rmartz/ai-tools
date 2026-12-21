@@ -96,7 +96,6 @@ const passOpts = {
     staleLabels: [],
     staleCheck: null,
     rereviewGate: { check: 'policy', text: '❌ **auto-merge**' },
-    holdMatch: null,
     automationGraceMs: 600_000,
     notMergingAfterMs: 300_000,
     ciStallMs: 3_600_000,

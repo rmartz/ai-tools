@@ -203,7 +203,8 @@ beside a hold is still `needs-fix`. So a stale PR whose red verdict lands before
 stale label waits a pass instead of going to the agent as broken.
 
 The text decides, not the conclusion: other apps use `action_required` too, so one
-without the text is a failure. Without the option every red check is a failure. A
+without the text is a failure. Without the option every red check is a failure, and
+blank text is a usage error. A
 gate that still posts its holds as pending needs no option and behaves the same. A
 held check never fires the re-review gate, which needs a real failure.
 

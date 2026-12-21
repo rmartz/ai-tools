@@ -72,8 +72,8 @@ export function holdsAsPending(
   statuses: readonly CommitStatus[],
   holdMatch: string | null,
 ): { runs: CheckRun[]; statuses: CommitStatus[] } {
-  const wanted = holdMatch?.toLowerCase();
-  if (!wanted) return { runs: [...runs], statuses: [...statuses] };
+  const wanted = holdMatch?.toLowerCase() ?? '';
+  if (wanted.trim() === '') return { runs: [...runs], statuses: [...statuses] };
   const isHold = (text: string | null | undefined) => (text ?? '').toLowerCase().includes(wanted);
   return {
     runs: runs.map((r) =>

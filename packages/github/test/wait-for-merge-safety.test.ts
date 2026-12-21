@@ -147,20 +147,23 @@ describe('waitForMergeSafety', () => {
 
   // GitHub applies a branch update asynchronously, so right after updating, the PR
   // can still show the old head and its old `Update required`.
-  it.each(UPDATE_REQUIRED_FORMS)('holds a $state $title on the previous head', async (report) => {
-    const read = sequence(
-      makeSnapshot(report, { headSha: 'head-old' }),
-      makeSnapshot(null, { headSha: 'head-new' }),
-      makeSnapshot(success, { headSha: 'head-new' }),
-    );
-    const result = await waitForMergeSafety('o/r', 7, {
-      ...makeClock(),
-      ...fast,
-      read,
-      previousHead: 'head-old',
-    });
-    expect([result.outcome, result.headSha]).toEqual(['passed', 'head-new']);
-  });
+  it.each(UPDATE_REQUIRED_FORMS)(
+    'does not report blocked for a $state $title on the previous head',
+    async (report) => {
+      const read = sequence(
+        makeSnapshot(report, { headSha: 'head-old' }),
+        makeSnapshot(null, { headSha: 'head-new' }),
+        makeSnapshot(success, { headSha: 'head-new' }),
+      );
+      const result = await waitForMergeSafety('o/r', 7, {
+        ...makeClock(),
+        ...fast,
+        read,
+        previousHead: 'head-old',
+      });
+      expect([result.outcome, result.headSha]).toEqual(['passed', 'head-new']);
+    },
+  );
 
   it('returns no-verdict when an expected update never lands', async () => {
     const read = sequence(makeSnapshot(pending('Update required'), { headSha: 'head-old' }));

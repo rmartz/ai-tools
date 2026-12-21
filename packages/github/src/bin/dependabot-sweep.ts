@@ -3,6 +3,7 @@
 // Dependabot PR stands. Exit 0 when settled (what is left needs the agent or a later run), 3 when
 // PRs are still in motion (timeout, or `--once`), 1 on a failed read, 2 on usage.
 import { sweepDependabot } from '../dependabot-sweep.js';
+import type { SweepPolicy } from '../dependabot-sweep-classify.js';
 import { resolveRepoTarget } from '../gh-call.js';
 
 const USAGE = `usage: ai-dependabot-sweep [--repo <owner/repo>] [--once] [--json]
@@ -92,20 +93,22 @@ async function main(): Promise<void> {
   if (!repo)
     throw new Error('could not resolve repository (pass --repo, set GH_REPO, or run in a repo)');
 
+  // `Required`: a policy field with no flag wired to it is a compile error.
+  const policy: Required<SweepPolicy> = {
+    parkLabels: args.parkLabels,
+    staleLabels: args.staleLabels,
+    staleCheck: args.staleCheck,
+    rereviewGate:
+      args.rereviewCheck !== null && args.rereviewMatch !== null
+        ? { check: args.rereviewCheck, text: args.rereviewMatch }
+        : null,
+    holdMatch: args.holdMatch,
+    automationGraceMs: args.automationGraceS * 1000,
+    notMergingAfterMs: args.notMergingAfterS * 1000,
+    ciStallMs: args.ciStallS * 1000,
+  };
   const result = await sweepDependabot(repo, {
-    policy: {
-      parkLabels: args.parkLabels,
-      staleLabels: args.staleLabels,
-      staleCheck: args.staleCheck,
-      rereviewGate:
-        args.rereviewCheck !== null && args.rereviewMatch !== null
-          ? { check: args.rereviewCheck, text: args.rereviewMatch }
-          : null,
-      holdMatch: args.holdMatch,
-      automationGraceMs: args.automationGraceS * 1000,
-      notMergingAfterMs: args.notMergingAfterS * 1000,
-      ciStallMs: args.ciStallS * 1000,
-    },
+    policy,
     intervalMs: args.intervalS * 1000,
     timeoutMs: args.timeoutS * 1000,
     once: args.once,
