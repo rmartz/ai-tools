@@ -226,12 +226,13 @@ creates (`mcp__github__create_pull_request`, `mcp__github__issue_write`).
   parse → resolve → fetch body → apply → edit. **Soft-fails** to a `skipped`/`error`
   outcome and never throws, so the hook always exits 0 and never blocks creation.
 
-### Dependabot request waiting and the Dependabot sweep
+### Dependabot scans, request waiting and the Dependabot sweep
 
-`waitForDependabot` / `ai-wait-for-dependabot` (wait on a `@dependabot` request,
-with missed-request detection) and `sweepDependabot` / `ai-dependabot-sweep` (work
-the open Dependabot PRs through conflict lanes until nothing is left that it can move) are
-documented on [dependabot](dependabot.md).
+`scanDependabot` / `ai-dependabot-scan` (scan `dependabot.yml` entries for new
+versions and wait for the jobs), `waitForDependabot` / `ai-wait-for-dependabot` (wait
+on a `@dependabot` request, with missed-request detection) and `sweepDependabot` /
+`ai-dependabot-sweep` (work the open Dependabot PRs through conflict lanes until
+nothing is left that it can move) are documented on [dependabot](dependabot.md).
 
 ### Merge-safety waiting (`merge-safety-state.ts`, `merge-safety-verdict.ts`, `wait-for-merge-safety.ts`)
 
@@ -318,8 +319,8 @@ prints the outcome and reason, exits 0 for a settled outcome, 1 for `failed`, 3 
 [--no-verdict-grace <s>] [--previous-head <sha>] [--json] <pr>` (exit 0 passed ·
 1 timeout · 2 read failure/usage · 3 failed · 4 blocked — `Update required`, update
 the branch · 5 no verdict on the head · 6 merged · 7 closed unmerged),
-`ai-wait-for-dependabot` and `ai-dependabot-sweep` (flags and exit codes on
-[dependabot](dependabot.md)).
+`ai-dependabot-scan`, `ai-wait-for-dependabot` and `ai-dependabot-sweep` (flags and
+exit codes on [dependabot](dependabot.md)).
 
 `ai-origin-stamp` is the odd one out — not an interactive command but a
 `PostToolUse` **hook** entrypoint. It reads the hook payload as JSON on stdin,

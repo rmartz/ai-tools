@@ -23,6 +23,7 @@ export default defineConfig({
     'src/bin/wait-for-dependabot.ts',
     'src/bin/wait-for-merge-safety.ts',
     'src/bin/dependabot-sweep.ts',
+    'src/bin/dependabot-scan.ts',
   ],
   format: ['esm'],
   dts: { entry: 'src/index.ts' },

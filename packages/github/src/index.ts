@@ -155,6 +155,38 @@ export type {
   WaitForDependabotOptions,
 } from './wait-for-dependabot.js';
 
+export {
+  normalizeDirectory,
+  parseDependabotConfig,
+  readDependabotConfig,
+} from './dependabot-config.js';
+export type { ConfigRead, DependabotEntry } from './dependabot-config.js';
+export {
+  MAX_RETRY_AFTER_S,
+  SCAN_RUN_PATH,
+  TERMINAL_JOB_STATUSES,
+  countActiveScanRuns,
+  isTerminalJobStatus,
+  listScanRuns,
+  parseHttpResponse,
+  parseScanJob,
+  parseScanRunTitle,
+  readScanJob,
+  startScan,
+} from './dependabot-scan-api.js';
+export type { ScanJob, ScanRun, ScanTarget, StartResult } from './dependabot-scan-api.js';
+export { jobMatches, planTargets } from './dependabot-scan-plan.js';
+export type { PlannedScan } from './dependabot-scan-plan.js';
+export { DEFAULT_RECENT_MS, FOLLOW_UP_SETTLE_POLLS, scanDependabot } from './dependabot-scan.js';
+export type {
+  EntryOutcome,
+  EntryReport,
+  FollowUpOutcome,
+  ScanOptions,
+  ScanProblem,
+  ScanReport,
+} from './dependabot-scan.js';
+
 export { MERGE_SAFETY_CHECK_NAME, readMergeSafetySnapshot } from './merge-safety-state.js';
 export type {
   MergeSafetyReport,
