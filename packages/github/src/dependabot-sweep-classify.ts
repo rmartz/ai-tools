@@ -28,9 +28,9 @@ export interface SweepPolicy {
   /**
    * Text (matched ignoring case) that marks a red check as a merge hold: a failed
    * check-run whose output title, or a failed commit status whose description,
-   * contains it counts as pending, never as red CI. Unset, every red check is red CI.
+   * contains it counts as pending, never as red CI. `null`: every red check is red CI.
    */
-  holdMatch?: string;
+  holdMatch: string | null;
   /** How long an unarmed PR's head may wait for automation to arm it. */
   automationGraceMs: number;
   /** How long an armed, current, green PR may sit unmerged after CI settles. */

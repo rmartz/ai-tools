@@ -36,7 +36,8 @@ The verdict is a skill-outcome enum: `approve` / `soft_reject` /
    the current head (from the review-cycle store), the open threads and their
    authors, and any prior verdict.
 2. **Guard** — `no_op` when CI is not terminal or the title is `[WIP]`; a CI
-   _failure_ does not stop the pass.
+   _failure_ does not stop the pass. A red check titled as a merge hold is not a CI
+   failure and never becomes an action item.
 3. **Triage** — classify each finding and thread: legit→fix, pre-existing/
    out-of-scope→defer (file a tracking issue), inaccurate→dismiss (with a reply),
    already-fixed / tracked-elsewhere→resolve, duplicate→merge. Copilot threads are

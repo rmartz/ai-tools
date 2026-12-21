@@ -19,6 +19,7 @@ const makePolicy = (over: Partial<SweepPolicy> = {}): SweepPolicy => ({
   staleLabels: [],
   staleCheck: null,
   rereviewGate: null,
+  holdMatch: null,
   automationGraceMs: 600_000,
   notMergingAfterMs: 300_000,
   ciStallMs: 3_600_000,

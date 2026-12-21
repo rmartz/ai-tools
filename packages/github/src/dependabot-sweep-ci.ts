@@ -70,7 +70,7 @@ const isFailedStatus = (s: CommitStatus) => s.state === 'failure' || s.state ===
 export function holdsAsPending(
   runs: readonly CheckRun[],
   statuses: readonly CommitStatus[],
-  holdMatch: string | undefined,
+  holdMatch: string | null,
 ): { runs: CheckRun[]; statuses: CommitStatus[] } {
   const wanted = holdMatch?.toLowerCase();
   if (!wanted) return { runs: [...runs], statuses: [...statuses] };
@@ -181,7 +181,7 @@ async function readStatuses(
 export async function readCi(
   repo: string,
   sha: string,
-  holdMatch: string | undefined,
+  holdMatch: string | null,
   call: GhCallOptions = {},
 ): Promise<CiSnapshot | null> {
   const raw = await readJson<{ check_runs: CheckRun[] }>(

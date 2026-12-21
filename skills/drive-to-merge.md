@@ -112,7 +112,7 @@ Then determine each PR's starting state:
   branch). Don't check their CI yet.
 - **Every other PR** gets its state from CI: run `gh pr checks <pr> --json
 name,state`. Any check in-progress/queued, or no checks yet → **`awaiting_ci`**.
-  All checks terminal (success/failure/cancelled/neutral) with at least one check →
+  All checks terminal (success/failure/cancelled/neutral/action_required) with at least one check →
   **`ready_review`**.
 
 Then enter the scheduler loop.

@@ -143,21 +143,21 @@ clear when the head moves.
 
 Statuses (the **active** ones keep the loop running):
 
-| Status                 | Meaning                                                                         |
-| ---------------------- | ------------------------------------------------------------------------------- |
-| `parked`               | Has a park label.                                                               |
-| `automation-pending`\* | Unarmed; head still inside the automation grace window.                         |
-| `needs-review`         | Unarmed past the grace window, or armed with the re-review gate failing.        |
-| `refreshing`\*         | A rebase was requested or is running.                                           |
-| `retrying`\*           | A read or a `refreshPr` call failed; the next pass retries it.                  |
-| `cooling-down`         | Dependabot put the refresh off until a cooldown passes; a later run retries it. |
-| `needs-escalation`     | `refreshPr` escalated, a rebasing notice never cleared, or 3 failures.          |
-| `needs-fix`            | Current, with red CI.                                                           |
-| `waiting-ci`\*         | Current, with CI running or held.                                               |
-| `awaiting-merge`\*     | Current and green; native auto-merge should land it.                            |
-| `not-merging`          | Current, but stuck: green long after CI settled, or CI pending past a stall.    |
-| `awaiting-lane`        | Stale, waiting on its lane's leader.                                            |
-| `closed`               | `refreshPr` found it closed, or closed it as untracked by Dependabot.           |
+| Status                 | Meaning                                                                              |
+| ---------------------- | ------------------------------------------------------------------------------------ |
+| `parked`               | Has a park label.                                                                    |
+| `automation-pending`\* | Unarmed; head still inside the automation grace window.                              |
+| `needs-review`         | Unarmed past the grace window, or armed with the re-review gate failing.             |
+| `refreshing`\*         | A rebase was requested or is running.                                                |
+| `retrying`\*           | A read or a `refreshPr` call failed; the next pass retries it.                       |
+| `cooling-down`         | Dependabot put the refresh off until a cooldown passes; a later run retries it.      |
+| `needs-escalation`     | `refreshPr` escalated, a rebasing notice never cleared, or 3 failures.               |
+| `needs-fix`            | Current, with red CI.                                                                |
+| `waiting-ci`\*         | Current, with CI running or held.                                                    |
+| `awaiting-merge`\*     | Current and green; native auto-merge should land it.                                 |
+| `not-merging`          | Current, but stuck: green long after CI settled, or CI pending or held past a stall. |
+| `awaiting-lane`        | Stale, waiting on its lane's leader.                                                 |
+| `closed`               | `refreshPr` found it closed, or closed it as untracked by Dependabot.                |
 
 \* active
 

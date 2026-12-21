@@ -130,7 +130,7 @@ export async function readSweepPr(
   repo: string,
   listed: ListedPr,
   cache: ShaCache,
-  holdMatch: string | undefined,
+  holdMatch: string | null,
   call: GhCallOptions = {},
 ): Promise<SweepPr | null> {
   const sha = listed.headSha;

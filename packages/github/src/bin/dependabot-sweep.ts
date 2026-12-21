@@ -20,7 +20,7 @@ interface Args {
   staleCheck: string | null;
   rereviewCheck: string | null;
   rereviewMatch: string | null;
-  holdMatch?: string;
+  holdMatch: string | null;
   automationGraceS: number;
   notMergingAfterS: number;
   ciStallS: number;
@@ -49,6 +49,7 @@ function parse(argv: string[]): Args {
     staleCheck: null,
     rereviewCheck: null,
     rereviewMatch: null,
+    holdMatch: null,
     automationGraceS: 600,
     notMergingAfterS: 300,
     ciStallS: 3600,

@@ -164,7 +164,7 @@ describe('holdsAsPending', () => {
   it('changes nothing without a hold text', () => {
     const run = makeHeldRun();
     const status = makeStatus();
-    expect(holdsAsPending([run], [status], undefined)).toEqual({
+    expect(holdsAsPending([run], [status], null)).toEqual({
       runs: [run],
       statuses: [status],
     });

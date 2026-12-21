@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import type { CheckRun, CommitStatus } from '../src/dependabot-sweep-ci.js';
+import type { SweepPassOptions } from '../src/dependabot-sweep-pass.js';
 
 // `gh` is a real-world boundary — mock the runtime so the test is hermetic.
 const boundedRun = vi.fn();
@@ -95,6 +96,7 @@ const passOpts = {
     staleLabels: [],
     staleCheck: null,
     rereviewGate: { check: 'policy', text: '❌ **auto-merge**' },
+    holdMatch: null,
     automationGraceMs: 600_000,
     notMergingAfterMs: 300_000,
     ciStallMs: 3_600_000,
@@ -304,21 +306,45 @@ describe('sweepPass: holds posted as red checks', () => {
       holdMatch: 'merge hold, not a CI failure',
     },
   };
-  const heldStatusOf = async (fixture: Partial<Fixture>, opts: typeof passOpts = holdOpts) => {
+  const heldStatusOf = async (fixture: Partial<Fixture>, opts: SweepPassOptions = holdOpts) => {
     routeRepo([{ pull: makePull(4), ...fixture }]);
     return (await sweepPass('o/r', opts, newSweepMemory()))?.prs[0]?.status;
   };
 
-  // The verdict can land before the stale label does: neither red form may read as broken CI.
-  it('waits on a PR whose only failures are holds', async () => {
-    const checkRuns = [...GREEN, makeHeldRun()];
-    expect(await heldStatusOf({ checkRuns, statuses: [makeHeldStatus()] })).toBe('waiting-ci');
+  /** One hold in the form gates used to post it, and in the red one. */
+  const FORMS = [
+    {
+      form: 'pending',
+      makeHold: (since: string) => ({
+        checkRuns: [
+          ...GREEN,
+          { ...makeHeldRun(since), status: 'in_progress', conclusion: null, completed_at: null },
+        ],
+        statuses: [{ ...makeHeldStatus(since), state: 'pending' }],
+      }),
+    },
+    {
+      form: 'red',
+      makeHold: (since: string) => ({
+        checkRuns: [...GREEN, makeHeldRun(since)],
+        statuses: [makeHeldStatus(since)],
+      }),
+    },
+  ];
+
+  // The verdict can land before the stale label does: neither form may read as broken CI.
+  it.each(FORMS)('waits on a PR with only a $form hold', async ({ makeHold }) => {
+    expect(await heldStatusOf(makeHold(RECENT))).toBe('waiting-ci');
   });
 
-  it('reports a hold older than the stall limit as not merging', async () => {
-    const old = '2026-11-29T10:30:00Z';
-    const checkRuns = [...GREEN, makeHeldRun(old)];
-    expect(await heldStatusOf({ checkRuns, statuses: [makeHeldStatus(old)] })).toBe('not-merging');
+  it.each(FORMS)('reports a stalled $form hold as not merging', async ({ makeHold }) => {
+    expect(await heldStatusOf(makeHold('2026-11-29T10:30:00Z'))).toBe('not-merging');
+  });
+
+  it('does not fire the re-review gate on a held check', async () => {
+    const output = { title: TITLE, summary: '- ❌ **auto-merge**: changed' };
+    const checkRuns = [{ ...makeHeldRun(), name: 'policy', output }];
+    expect(await heldStatusOf({ checkRuns })).toBe('waiting-ci');
   });
 
   it('needs a fix when a real failure sits beside a hold', async () => {
