@@ -1,17 +1,56 @@
 ---
 type: Library
 title: dependabot
-description: The @rmartz/github Dependabot tooling — waiting on a @dependabot request with missed-request detection, and the conflict-lane sweep (statuses, staleness, the re-review gate, stateless stuck timers) that loops until nothing is left that it can move.
+description: The @rmartz/github Dependabot tooling — scanning dependabot.yml entries for new versions and waiting for the jobs, waiting on a @dependabot request with missed-request detection, and the conflict-lane sweep (statuses, staleness, the re-review gate, stateless stuck timers) that loops until nothing is left that it can move.
 resource: packages/github/src/dependabot-sweep.ts
 tags: [foundation, github, dependabot, auto-merge, conflict-lanes]
 ---
 
 # @rmartz/github — Dependabot tooling
 
-Two halves of `@rmartz/github` that work Dependabot PRs: waiting on a single
-`@dependabot` request, and sweeping every open Dependabot PR to a settled state.
+The parts of `@rmartz/github` that work Dependabot PRs: scanning for new versions,
+waiting on a single `@dependabot` request, and sweeping every open Dependabot PR to
+a settled state.
 The general PR refresh primitive both build on, `refreshPr`, is on
 [github](github.md).
+
+## Version-update scans (`dependabot-config.ts`, `dependabot-scan-api.ts`, `dependabot-scan-plan.ts`, `dependabot-scan.ts`)
+
+Starts Dependabot version-update scans through the REST API and waits for them, so
+a caller doesn't hand-write `gh api` polling loops. The API's behavior (what a scan
+does to open PRs, cooldowns, the follow-up jobs) is described in rmartz/ai's
+`docs/guidance/dependabot-scan.md`.
+
+- `readDependabotConfig(repo)` / `parseDependabotConfig(text)` — the `updates`
+  entries of `.github/dependabot.yml` (or `.yaml`): ecosystem as spelled in the file,
+  directories, `target-branch`, `multi-ecosystem-group`. Directories are normalized
+  so the file's `/` and the job API's `/.` compare equal.
+- `planTargets(entries, { ecosystem?, directory? })` — pure. One scan target per
+  entry; every entry of a multi-ecosystem group shares one target, since it can only
+  be scanned with its group. `jobMatches(target, job)` says whether a job scanned it.
+- `startScan(repo, target)` — `POST dependabot/updates` (or
+  `…/multi-ecosystem-groups/<group>`), returning the job ids. On `429` it waits the
+  `Retry-After` seconds once, unless the header is missing or over 600 s.
+- `readScanJob(repo, jobId)`, `listScanRuns(repo, since)`, `countActiveScanRuns(repo)`
+  — the job record and the `dynamic/dependabot/dependabot-updates` Actions runs. A run
+  title without ` for <dependencies>` is a full scan, and its `Update #<id>` names the
+  job.
+- `scanDependabot(repo, opts)` — the whole step. It skips any target with a full
+  scan in the last `recentMs` (default 6 h; `0` scans everything). A job counts as
+  recent while it runs, or once it ends `completed` or `completed_with_errors` (the
+  errors are reported). `failed` and `cancelled` don't count. It then starts a scan
+  per remaining target and polls the jobs. Last, it waits for the follow-up jobs that
+  rebuild open PRs, which the first job doesn't list, until no updater run is
+  unfinished for two polls in a row. Each wait is limited by `timeoutMs` (default
+  20 min). Nothing throws: an unreadable config, a refused scan, job errors and a wait
+  that runs out all land in `problems`.
+
+CLI: `ai-dependabot-scan [--repo <owner/repo>] [--ecosystem <e>] [--directory <d>]
+[--force | --recent-hours <h>] [--no-wait] [--timeout <s>] [--interval <s>] [--json]`.
+It prints one line per target (`recent`, `scanned`, `errors`, `refused`, `timeout`,
+or `started` with `--no-wait`), then the follow-up result, and each problem on
+stderr. `--json` prints the report instead. Exit 0 with no problems, 1 with any, 2
+for bad usage or an unresolvable repository.
 
 ## Request waiting (`dependabot-state.ts`, `dependabot-response.ts`, `wait-for-dependabot.ts`)
 

@@ -28,7 +28,8 @@
     "ai-pr-refresh": "./dist/bin/pr-refresh.js",
     "ai-wait-for-dependabot": "./dist/bin/wait-for-dependabot.js",
     "ai-wait-for-merge-safety": "./dist/bin/wait-for-merge-safety.js",
-    "ai-dependabot-sweep": "./dist/bin/dependabot-sweep.js"
+    "ai-dependabot-sweep": "./dist/bin/dependabot-sweep.js",
+    "ai-dependabot-scan": "./dist/bin/dependabot-scan.js"
   },
   "files": [
     "dist"
@@ -46,7 +47,8 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@rmartz/agent-runtime": "workspace:^"
+    "@rmartz/agent-runtime": "workspace:^",
+    "yaml": "^2.9.1"
   },
   "devDependencies": {
     "tsup": "^9.0.0",
