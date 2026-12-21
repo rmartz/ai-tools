@@ -24,7 +24,7 @@
   },
   "devDependencies": {
     "@rmartz/repo-hygiene": "^7.0.1",
-    "@types/node": "^26.6.11",
+    "@types/node": "^26.6.12",
     "@typescript-eslint/eslint-plugin": "^8.75.0",
     "@typescript-eslint/parser": "^8.75.0",
     "@typescript-eslint/rule-tester": "^8.75.0",
@@ -35,7 +35,7 @@
     "eslint-plugin-import": "^2.31.0",
     "prettier": "^3.10.2",
     "tsup": "^9.0.0",
-    "tsx": "^4.23.15",
+    "tsx": "^4.23.16",
     "turbo": "^2.11.14",
     "typescript": "^6.0.3",
     "vitest": "^2.1.0"
