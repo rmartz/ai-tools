@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.15.0](https://github.com/rmartz/ai-tools/compare/github-v0.14.0...github-v0.15.0) (2026-12-21)
+
+
+### Features
+
+* **github:** read merge holds posted as red checks as holds, not CI failures ([#485](https://github.com/rmartz/ai-tools/issues/485)) ([4eb1064](https://github.com/rmartz/ai-tools/commit/4eb1064ffe23615cfd107c50e47dd6d481d0673a))
+
 ## [0.14.0](https://github.com/rmartz/ai-tools/compare/github-v0.13.1...github-v0.14.0) (2026-12-21)
 
 
