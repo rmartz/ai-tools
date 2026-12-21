@@ -20,8 +20,12 @@ describe('normalizeDirectory', () => {
     expect(normalizeDirectory('/.')).toBe('/');
   });
 
-  it('adds a leading slash and drops a trailing one', () => {
-    expect(normalizeDirectory('app/')).toBe('/app');
+  it('adds a leading slash and drops trailing ones', () => {
+    expect(normalizeDirectory('app//')).toBe('/app');
+  });
+
+  it('keeps the root when the path is only slashes', () => {
+    expect(normalizeDirectory('///')).toBe('/');
   });
 });
 

@@ -28,8 +28,11 @@ const CONFIG_PATHS = ['.github/dependabot.yml', '.github/dependabot.yaml'];
 export function normalizeDirectory(dir: string): string {
   let d = dir.trim();
   if (!d.startsWith('/')) d = `/${d}`;
-  d = d.replace(/\/\.$/, '/').replace(/\/+$/, '');
-  return d === '' ? '/' : d;
+  if (d.endsWith('/.')) d = d.slice(0, -1);
+  // A loop, not `/\/+$/`: that regex backtracks polynomially on a long run of `/`.
+  let end = d.length;
+  while (end > 0 && d[end - 1] === '/') end--;
+  return end === 0 ? '/' : d.slice(0, end);
 }
 
 function optionalString(value: unknown): string | null {
