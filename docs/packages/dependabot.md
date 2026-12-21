@@ -14,9 +14,10 @@ a settled state.
 The general PR refresh primitive both build on, `refreshPr`, is on
 [github](github.md).
 
-## Version-update scans (`dependabot-config.ts`, `dependabot-scan-api.ts`, `dependabot-scan-plan.ts`, `dependabot-scan.ts`)
+## Version-update scans
 
-Starts Dependabot version-update scans through the REST API and waits for them, so
+In `dependabot-config.ts`, `dependabot-scan-api.ts`, `dependabot-scan-plan.ts` and
+`dependabot-scan.ts`. Starts Dependabot version-update scans through the REST API and waits for them, so
 a caller doesn't hand-write `gh api` polling loops. The API's behavior (what a scan
 does to open PRs, cooldowns, the follow-up jobs) is described in rmartz/ai's
 `docs/guidance/dependabot-scan.md`.
