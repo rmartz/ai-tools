@@ -68,7 +68,8 @@ export function isCheckRunPending(run: { status: string; conclusion: string | nu
 }
 
 /**
- * An incomplete run is `pending` (its title says whether a verdict is coming).
+ * An incomplete run is `pending`, and any conclusion that blocks the merge is a
+ * `failure`, including the `action_required` of a hold (the title tells them apart).
  * GitHub merges a required check only on `success`, `neutral` or `skipped`.
  */
 function checkRunState(run: RawCheckRun): MergeSafetyState {

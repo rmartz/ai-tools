@@ -130,6 +130,7 @@ export async function readSweepPr(
   repo: string,
   listed: ListedPr,
   cache: ShaCache,
+  holdMatch: string | undefined,
   call: GhCallOptions = {},
 ): Promise<SweepPr | null> {
   const sha = listed.headSha;
@@ -138,7 +139,7 @@ export async function readSweepPr(
   const pull = await readPrRefreshState(repo, String(listed.number), call);
   if (pull?.headSha !== sha || pull.state !== 'open') return null;
   cache.paths.set(sha, paths);
-  const ci = await readCi(repo, sha, call);
+  const ci = await readCi(repo, sha, holdMatch, call);
   const headCommittedAt = await readCommittedAt(repo, sha, cache, call);
   if (ci === null || headCommittedAt === null) return null;
   return { ...listed, mergeable: pull.mergeable, paths, ...ci, headCommittedAt };

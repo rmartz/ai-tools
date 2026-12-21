@@ -247,8 +247,9 @@ timing in prose.
   on an older head never counts, and the `update required` label (which lags) is
   never read. `null` on a failed read.
 - `classifyMergeSafety(snapshot)` — pure. `passed` (success), `failed` (failure:
-  `Merge conflict`, `Base CI failing`, `Could not evaluate`), `blocked` (pending with
-  the title `Update required`: the branch is behind its base and merge-safety will
+  `Merge conflict`, `Base CI failing`, `Could not evaluate`), `blocked` (a title that
+  starts with `Update required`, whether posted red as a hold or, by older
+  merge-safety releases, pending: the branch is behind its base and merge-safety will
   not re-run until it is updated), `merged`, `closed` (without merging), or
   `waiting` (no verdict yet, or `Re-evaluating`).
 - `waitForMergeSafety(repo, pr, { intervalMs?, timeoutMs?, noVerdictGraceMs?,

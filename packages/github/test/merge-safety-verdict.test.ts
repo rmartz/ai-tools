@@ -29,12 +29,28 @@ describe('classifyMergeSafety', () => {
     });
   });
 
-  // merge-safety posts `Update required` as an incomplete check, so it reads as
-  // still running; waiting on it never ends because it re-runs only on a new head.
+  // Older merge-safety releases post `Update required` as an incomplete check, so it
+  // reads as still running; waiting on it never ends because it re-runs only on a new head.
   it('reports a pending Update required as blocked, not still running', () => {
     const snapshot = makeSnapshot(makeReport('pending', 'Update required'));
     expect(classifyMergeSafety(snapshot).status).toBe('blocked');
   });
+
+  // The red form: `failure` as a commit status, `action_required` as a check-run,
+  // both read as `failure`.
+  it('reports a red Update required hold as blocked, not failed', () => {
+    const title = 'Update required: merge hold, not a CI failure';
+    const snapshot = makeSnapshot(makeReport('failure', title));
+    expect(classifyMergeSafety(snapshot).status).toBe('blocked');
+  });
+
+  it.each(['Merge conflict', 'Base CI failing', 'Could not evaluate'])(
+    'keeps a red %s as failed',
+    (title) => {
+      const snapshot = makeSnapshot(makeReport('failure', title));
+      expect(classifyMergeSafety(snapshot).status).toBe('failed');
+    },
+  );
 
   it('keeps waiting on a pending Re-evaluating mark', () => {
     const snapshot = makeSnapshot(makeReport('pending', 'Re-evaluating'));

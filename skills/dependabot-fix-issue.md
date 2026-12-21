@@ -19,7 +19,7 @@ coordinator's outcome marker or its own posting. Direct-harness mode posts via
 
 ## Step 1 — Confirm the failure is fixable by a code change
 
-Before authoring anything, **rule out the two cases where a fix issue is the
+Before authoring anything, **rule out the three cases where a fix issue is the
 wrong answer**:
 
 1. **Non-fixable infrastructure failure.** If the checks failed in seconds with
@@ -30,6 +30,9 @@ wrong answer**:
 2. **Flaky / transient failure.** If re-running the check would plausibly pass
    (a known-flaky test, a transient network blip), there is nothing to fix. Don't
    file an issue for a flake; note it for the tracking ledger if it recurs.
+3. **Merge hold.** A red check whose title says `merge hold, not a CI failure` waits
+   on a label, a sign-off or a branch update. No code change clears it, so if holds
+   are the only red checks, there is nothing to fix.
 
 Only when the failure is a **genuine, deterministic consequence of the bump**
 does a fix issue belong. Read enough of the failing check's output to be

@@ -25,6 +25,12 @@ export interface SweepPolicy {
    * agent for re-review and re-arming. `null` disables the test.
    */
   rereviewGate: { check: string; text: string } | null;
+  /**
+   * Text (matched ignoring case) that marks a red check as a merge hold: a failed
+   * check-run whose output title, or a failed commit status whose description,
+   * contains it counts as pending, never as red CI. Unset, every red check is red CI.
+   */
+  holdMatch?: string;
   /** How long an unarmed PR's head may wait for automation to arm it. */
   automationGraceMs: number;
   /** How long an armed, current, green PR may sit unmerged after CI settles. */

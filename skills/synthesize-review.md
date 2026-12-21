@@ -57,7 +57,9 @@ Reach a **no-op** verdict (and stop) when:
 
 A no-op still emits its verdict record, never exits silently. Do **not** no-op on
 a CI _failure_: a CI failure is a signal to weigh, and the findings may already
-diagnose it.
+diagnose it. A red check whose title says `merge hold, not a CI failure` is not a
+CI failure: it waits on a label, a sign-off or a branch update, so it never goes on
+the action list as something to fix in the code.
 
 ## Step 3 — Triage every item
 

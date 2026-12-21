@@ -1,7 +1,7 @@
 ---
 type: Library
 title: dependabot
-description: The @rmartz/github Dependabot tooling — scanning dependabot.yml entries for new versions and waiting for the jobs, waiting on a @dependabot request with missed-request detection, and the conflict-lane sweep (statuses, staleness, the re-review gate, stateless stuck timers) that loops until nothing is left that it can move.
+description: The @rmartz/github Dependabot tooling — scanning dependabot.yml entries for new versions and waiting for the jobs, waiting on a @dependabot request with missed-request detection, and the conflict-lane sweep (statuses, staleness, the re-review gate, holds posted as red checks, stateless stuck timers) that loops until nothing is left that it can move.
 resource: packages/github/src/dependabot-sweep.ts
 tags: [foundation, github, dependabot, auto-merge, conflict-lanes]
 ---
@@ -153,7 +153,7 @@ Statuses (the **active** ones keep the loop running):
 | `cooling-down`         | Dependabot put the refresh off until a cooldown passes; a later run retries it. |
 | `needs-escalation`     | `refreshPr` escalated, a rebasing notice never cleared, or 3 failures.          |
 | `needs-fix`            | Current, with red CI.                                                           |
-| `waiting-ci`\*         | Current, with CI running.                                                       |
+| `waiting-ci`\*         | Current, with CI running or held.                                               |
 | `awaiting-merge`\*     | Current and green; native auto-merge should land it.                            |
 | `not-merging`          | Current, but stuck: green long after CI settled, or CI pending past a stall.    |
 | `awaiting-lane`        | Stale, waiting on its lane's leader.                                            |
@@ -188,11 +188,32 @@ caller-supplied and changes whenever that format changes. The sweep never re-arm
 GitHub keeps auto-merge on across a rebase, and re-arming after a material change
 needs a review.
 
+### Holds
+
+Some gates post a red check for a PR that is only held: waiting on a label, a
+person's sign-off or a branch update. They do it because a pending check reads as
+"CI still running". `holdMatch` (`--hold-match <text>`) names the text that marks
+such a check, for example `--hold-match 'merge hold, not a CI failure'`. A failed
+check-run whose output **title** contains it, or a failed commit status whose
+**description** does, is a hold. Case is ignored.
+
+A hold counts exactly as a pending check does: the PR is `waiting-ci`, then
+`not-merging` once the CI stall timer runs out, and never `needs-fix`. A real failure
+beside a hold is still `needs-fix`. So a stale PR whose red verdict lands before its
+stale label waits a pass instead of going to the agent as broken.
+
+The text decides, not the conclusion: other apps use `action_required` too, so one
+without the text is a failure. Without the option every red check is a failure. A
+gate that still posts its holds as pending needs no option and behaves the same. A
+held check never fires the re-review gate, which needs a real failure.
+
 ### Stateless timers (`dependabot-sweep-ci.ts`, `dependabot-sweep-classify.ts`)
 
 The CI read (`readCi`) folds a head's check-runs and commit statuses into one
 state and the two clocks below. It shares GitHub's pending rule for check-runs
-(`isCheckRunPending`) with the merge-safety reader.
+(`isCheckRunPending`) with the merge-safety reader. It judges every commit status
+on its own, across pages, because the combined `state` can't tell a hold from a
+failure.
 
 Every timer is judged from GitHub's own timestamps, never from memory of earlier
 passes. A fresh process (`--once`) therefore reaches the same statuses as a
@@ -209,7 +230,8 @@ long-running loop. It only repeats the refresh calls the in-run shortcuts above 
   timer starts at the head commit.
 - **CI stall** (default 3600 s) has two uses:
   - A current PR whose CI is still pending this long after the newest running check
-    started (or a commit status last went pending) is stuck. This covers a required check held for a human sign-off. With
+    started (or a commit status last went pending) is stuck. This covers a required
+    check held for a human sign-off, posted pending or as a red [hold](#holds). With
     no started run, the timer starts at the head commit, which covers a run that
     never started.
   - A rebasing notice that hasn't cleared this long after the PR's last update is
@@ -237,7 +259,7 @@ result holds:
 ```text
 ai-dependabot-sweep [--repo <owner/repo>] [--once] [--json]
   [--park-label <l>]... [--stale-label <l>]... [--stale-check <check-run>]
-  [--rereview-check <check-run> --rereview-match <text>]
+  [--rereview-check <check-run> --rereview-match <text>] [--hold-match <text>]
   [--automation-grace <s>] [--not-merging-after <s>] [--ci-stall <s>]
   [--interval <s>] [--timeout <s>]
 ```

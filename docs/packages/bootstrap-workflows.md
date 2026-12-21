@@ -195,7 +195,7 @@ file**, not a block spliced into user content.
     so skipping UAT is a decision, not a claim that there is nothing to user-test.
     A **Next.js/Vercel app**
     repo keeps the UAT gate: delete the `skip-uat` line from its copy and change the
-    header comment to say the repo keeps the gate (a PR then stays pending until it
+    header comment to say the repo keeps the gate (a PR is then held until it
     carries `no UAT needed` or a person's `UAT passed`). The flag lives in the
     default-branch caller so a PR cannot switch off a gate it would wait on.
 

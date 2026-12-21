@@ -126,6 +126,20 @@ describe('readMergeSafetySnapshot', () => {
     expect((await readMergeSafetySnapshot('o/r', 7, noWait))?.report?.state).toBe('pending');
   });
 
+  it('reads an action_required check-run as a failure, keeping its title', async () => {
+    const title = 'Update required: merge hold, not a CI failure';
+    routeGh({
+      pull: openPull,
+      status: { statuses: [] },
+      checkRuns: { check_runs: [checkRun(3, 'completed', 'action_required', title)] },
+    });
+    expect((await readMergeSafetySnapshot('o/r', 7, noWait))?.report).toEqual({
+      source: 'check-run',
+      state: 'failure',
+      title,
+    });
+  });
+
   it('treats a neutral check-run as a success', async () => {
     routeGh({
       pull: openPull,

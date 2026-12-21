@@ -7,8 +7,9 @@ import { resolveRepoTarget } from '../gh-call.js';
 
 const USAGE = `usage: ai-dependabot-sweep [--repo <owner/repo>] [--once] [--json]
   [--park-label <name>]... [--stale-label <name>]... [--stale-check <check-run>]
-  [--rereview-check <check-run> --rereview-match <text>] [--automation-grace <s>]
-  [--not-merging-after <s>] [--ci-stall <s>] [--interval <s>] [--timeout <s>]`;
+  [--rereview-check <check-run> --rereview-match <text>] [--hold-match <text>]
+  [--automation-grace <s>] [--not-merging-after <s>] [--ci-stall <s>]
+  [--interval <s>] [--timeout <s>]`;
 
 interface Args {
   repo?: string;
@@ -19,6 +20,7 @@ interface Args {
   staleCheck: string | null;
   rereviewCheck: string | null;
   rereviewMatch: string | null;
+  holdMatch?: string;
   automationGraceS: number;
   notMergingAfterS: number;
   ciStallS: number;
@@ -68,6 +70,7 @@ function parse(argv: string[]): Args {
     else if (a === '--stale-check') args.staleCheck = value();
     else if (a === '--rereview-check') args.rereviewCheck = value();
     else if (a === '--rereview-match') args.rereviewMatch = value();
+    else if (a === '--hold-match') args.holdMatch = value();
     else if (a === '--automation-grace') args.automationGraceS = seconds(value());
     else if (a === '--not-merging-after') args.notMergingAfterS = seconds(value());
     else if (a === '--ci-stall') args.ciStallS = seconds(value());
@@ -77,6 +80,8 @@ function parse(argv: string[]): Args {
   }
   // The gate needs both halves: a check name alone matches nothing useful.
   if ((args.rereviewCheck === null) !== (args.rereviewMatch === null)) usage();
+  // Blank text would match every title, so it is a mistake (an unset variable), not "off".
+  if (args.holdMatch?.trim() === '') usage();
   return args;
 }
 
@@ -95,6 +100,7 @@ async function main(): Promise<void> {
         args.rereviewCheck !== null && args.rereviewMatch !== null
           ? { check: args.rereviewCheck, text: args.rereviewMatch }
           : null,
+      holdMatch: args.holdMatch,
       automationGraceMs: args.automationGraceS * 1000,
       notMergingAfterMs: args.notMergingAfterS * 1000,
       ciStallMs: args.ciStallS * 1000,

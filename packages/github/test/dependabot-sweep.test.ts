@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import type { CheckRun } from '../src/dependabot-sweep-ci.js';
+import type { CheckRun, CommitStatus } from '../src/dependabot-sweep-ci.js';
 
 // `gh` is a real-world boundary — mock the runtime so the test is hermetic.
 const boundedRun = vi.fn();
@@ -49,6 +49,7 @@ interface Fixture {
   files?: string[];
   behindBy?: number;
   checkRuns?: CheckRun[];
+  statuses?: CommitStatus[];
 }
 
 /**
@@ -57,7 +58,8 @@ interface Fixture {
  */
 function routeRepo(fixtures: Fixture[]): void {
   const routes: [string, unknown][] = [['pulls?state=open', fixtures.map((f) => f.pull)]];
-  for (const { pull, files = ['a'], behindBy = 0, checkRuns = GREEN } of fixtures) {
+  for (const fixture of fixtures) {
+    const { pull, files = ['a'], behindBy = 0, checkRuns = GREEN, statuses = [] } = fixture;
     const n = pull.number;
     const sha = pull.head.sha;
     routes.push(
@@ -66,7 +68,8 @@ function routeRepo(fixtures: Fixture[]): void {
       [`issues/${n}/comments`, []],
       [`pulls/${n}`, pull],
       [`commits/${sha}/check-runs`, { check_runs: checkRuns }],
-      [`commits/${sha}/status`, { state: 'pending', statuses: [] }],
+      [`commits/${sha}/status?per_page=100&page=1`, { statuses: statuses.slice(0, 100) }],
+      [`commits/${sha}/status?per_page=100&page=2`, { statuses: statuses.slice(100) }],
       [`compare/main...${sha}`, String(behindBy)],
       [`commits/${sha}`, OLD_COMMIT],
     );
@@ -274,6 +277,87 @@ function failReadsMatching(fragment: string): void {
     args.some((a) => a.includes(fragment)) ? fail : routed?.(cmd, args),
   );
 }
+
+describe('sweepPass: holds posted as red checks', () => {
+  const TITLE = 'Update required: merge hold, not a CI failure';
+  const RECENT = '2026-11-29T11:58:00Z';
+  const makeHeldRun = (since = RECENT): CheckRun => ({
+    id: 2,
+    name: 'gate',
+    status: 'completed',
+    conclusion: 'action_required',
+    started_at: since,
+    completed_at: since,
+    output: { title: TITLE, summary: '' },
+  });
+  const makeHeldStatus = (since = RECENT): CommitStatus => ({
+    state: 'failure',
+    description: TITLE,
+    updated_at: since,
+  });
+  const holdOpts = {
+    ...passOpts,
+    policy: {
+      ...passOpts.policy,
+      staleLabels: ['update required'],
+      staleCheck: 'gate',
+      holdMatch: 'merge hold, not a CI failure',
+    },
+  };
+  const heldStatusOf = async (fixture: Partial<Fixture>, opts: typeof passOpts = holdOpts) => {
+    routeRepo([{ pull: makePull(4), ...fixture }]);
+    return (await sweepPass('o/r', opts, newSweepMemory()))?.prs[0]?.status;
+  };
+
+  // The verdict can land before the stale label does: neither red form may read as broken CI.
+  it('waits on a PR whose only failures are holds', async () => {
+    const checkRuns = [...GREEN, makeHeldRun()];
+    expect(await heldStatusOf({ checkRuns, statuses: [makeHeldStatus()] })).toBe('waiting-ci');
+  });
+
+  it('reports a hold older than the stall limit as not merging', async () => {
+    const old = '2026-11-29T10:30:00Z';
+    const checkRuns = [...GREEN, makeHeldRun(old)];
+    expect(await heldStatusOf({ checkRuns, statuses: [makeHeldStatus(old)] })).toBe('not-merging');
+  });
+
+  it('needs a fix when a real failure sits beside a hold', async () => {
+    const checkRuns: CheckRun[] = [
+      { id: 1, name: 'ci', status: 'completed', conclusion: 'failure' },
+      makeHeldRun(),
+    ];
+    expect(await heldStatusOf({ checkRuns })).toBe('needs-fix');
+  });
+
+  it('needs a fix when a failed status past the first page is not a hold', async () => {
+    const statuses = [
+      ...Array.from({ length: 100 }, () => makeHeldStatus()),
+      { state: 'failure', description: 'Broken', updated_at: RECENT },
+    ];
+    expect(await heldStatusOf({ statuses })).toBe('needs-fix');
+  });
+
+  it('still refreshes a held PR that carries the stale label', async () => {
+    const pull = makePull(4, { labels: [{ name: 'update required' }] });
+    const fixture = { pull, behindBy: 2, checkRuns: [...GREEN, makeHeldRun()] };
+    expect(await heldStatusOf(fixture)).toBe('refreshing');
+  });
+
+  it('still sends a failed re-review gate back for review', async () => {
+    const gate: CheckRun = {
+      id: 3,
+      name: 'policy',
+      status: 'completed',
+      conclusion: 'failure',
+      output: { title: '1 blocking policy finding', summary: '- ❌ **auto-merge**: changed' },
+    };
+    expect(await heldStatusOf({ checkRuns: [makeHeldRun(), gate] })).toBe('needs-review');
+  });
+
+  it('reads a red hold as a failure when no hold text is given', async () => {
+    expect(await heldStatusOf({ checkRuns: [makeHeldRun()] }, passOpts)).toBe('needs-fix');
+  });
+});
 
 describe('sweepPass: listing', () => {
   it('leaves out PRs that Dependabot did not open', async () => {
